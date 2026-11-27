@@ -30,6 +30,7 @@ const probeCache = new TtlCache<ProbeResult>(10 * 60 * 1000);
 const activeRemuxes = new Map<string, Promise<string>>();
 const activeSubExtractions = new Map<string, Promise<string>>();
 const remuxProcesses = new Map<string, ChildProcess>();
+const groupActiveKey = new Map<string, string>();
 
 function isRemoteInput(input: string): boolean {
   return input.startsWith('http://') || input.startsWith('https://');
@@ -60,9 +61,12 @@ export async function probeMedia(
 ): Promise<ProbeResult> {
   const loader = async (): Promise<ProbeResult> => {
     const args: string[] = ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams'];
-    const headerStr = formatHeadersArg(headers);
-    if (headerStr && isRemoteInput(input)) {
-      args.push('-headers', headerStr);
+    if (isRemoteInput(input)) {
+      args.push('-analyzeduration', '3000000', '-probesize', '5000000');
+      const headerStr = formatHeadersArg(headers);
+      if (headerStr) {
+        args.push('-headers', headerStr);
+      }
     }
     args.push(input);
 
@@ -117,7 +121,13 @@ export async function probeMedia(
     const isDirectContainer = DIRECT_SAFE_CONTAINERS.has(formatName);
     const audioOk = !audioCodec || BROWSER_SAFE_AUDIO.has(audioCodec);
     const videoDirectOk =
-      !videoCodec || videoCodec === 'h264' || videoCodec === 'vp8' || videoCodec === 'vp9' || videoCodec === 'av1';
+      !videoCodec ||
+      videoCodec === 'h264' ||
+      videoCodec === 'hevc' ||
+      videoCodec === 'h265' ||
+      videoCodec === 'vp8' ||
+      videoCodec === 'vp9' ||
+      videoCodec === 'av1';
     const needsRemux = !isDirectContainer || !audioOk || !videoDirectOk;
     const needsVideoTranscode = Boolean(videoCodec && !BROWSER_SAFE_VIDEO_FOR_HLS.has(videoCodec));
 
@@ -160,15 +170,37 @@ export async function probeMedia(
   return loader();
 }
 
+function isRemuxDirReusable(cacheKey: string, outDir: string): boolean {
+  const playlistPath = path.join(outDir, 'index.m3u8');
+  if (!fs.existsSync(playlistPath) || !fs.existsSync(path.join(outDir, 'seg000.ts'))) {
+    return false;
+  }
+  if (remuxProcesses.has(cacheKey)) {
+    return true;
+  }
+  try {
+    const content = fs.readFileSync(playlistPath, 'utf-8');
+    return content.includes('#EXT-X-ENDLIST');
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureHlsRemux(
   cacheKey: string,
   input: string,
-  options: { headers?: Record<string, string>; forceTranscode?: boolean; needsVideoTranscode?: boolean } = {}
+  options: {
+    headers?: Record<string, string>;
+    forceTranscode?: boolean;
+    needsVideoTranscode?: boolean;
+    startSec?: number;
+    groupKey?: string;
+  } = {}
 ): Promise<string> {
   const outDir = path.join(config.cacheDir, cacheKey);
   const playlistPath = path.join(outDir, 'index.m3u8');
 
-  if (fs.existsSync(playlistPath) && fs.existsSync(path.join(outDir, 'seg000.ts'))) {
+  if (isRemuxDirReusable(cacheKey, outDir)) {
     const now = new Date();
     try {
       fs.utimesSync(outDir, now, now);
@@ -184,8 +216,33 @@ export async function ensureHlsRemux(
   }
 
   const job = (async () => {
+    if (options.groupKey) {
+      const prevKey = groupActiveKey.get(options.groupKey);
+      if (prevKey && prevKey !== cacheKey) {
+        const prevProc = remuxProcesses.get(prevKey);
+        if (prevProc) {
+          try {
+            prevProc.kill('SIGTERM');
+          } catch {
+            // ignore
+          }
+          remuxProcesses.delete(prevKey);
+        }
+      }
+      groupActiveKey.set(options.groupKey, cacheKey);
+    }
+
+    fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
-    const args: string[] = ['-nostdin', '-y', ...buildRemoteInputFlags(input, options.headers), '-i', input];
+
+    const args: string[] = ['-nostdin', '-y', ...buildRemoteInputFlags(input, options.headers)];
+    if (options.startSec && options.startSec > 0) {
+      args.push('-ss', String(options.startSec));
+    }
+    args.push('-i', input);
+    if (options.startSec && options.startSec > 0) {
+      args.push('-avoid_negative_ts', 'make_zero');
+    }
 
     if (options.forceTranscode || options.needsVideoTranscode) {
       args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p');
@@ -227,15 +284,21 @@ export async function ensureHlsRemux(
     let exited = false;
     let exitCode: number | null = null;
     let spawnErr: Error | null = null;
+    const clearTrackers = () => {
+      remuxProcesses.delete(cacheKey);
+      if (options.groupKey && groupActiveKey.get(options.groupKey) === cacheKey) {
+        groupActiveKey.delete(options.groupKey);
+      }
+    };
     proc.on('error', (err) => {
       exited = true;
       spawnErr = err;
-      remuxProcesses.delete(cacheKey);
+      clearTrackers();
     });
     proc.on('close', (code) => {
       exited = true;
       exitCode = code;
-      remuxProcesses.delete(cacheKey);
+      clearTrackers();
     });
 
     const deadline = Date.now() + 25000;
@@ -388,4 +451,5 @@ export function shutdownFfmpegProcesses(): void {
     }
   }
   remuxProcesses.clear();
+  groupActiveKey.clear();
 }

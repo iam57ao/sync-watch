@@ -168,6 +168,30 @@ export function setupSocket(io: Server) {
       roomManager.selectRoomItem(roomId, null, { actor: user.displayName });
     });
 
+    handleControl('playback:ended', (roomId, payload) => {
+      const current = roomManager.getPlayback(roomId);
+      const endedItemId = Number(payload.itemId);
+      if (current.itemId !== endedItemId || !current.isPlaying) {
+        return;
+      }
+
+      if (Boolean(payload.autoNext) && payload.nextItemId) {
+        const nextId = Number(payload.nextItemId);
+        const nextItem = playlistRepo.findByIdInRoom(nextId, roomId);
+        if (nextItem) {
+          roomManager.selectRoomItem(roomId, nextId, { autoPlay: true, actor: user.displayName });
+          return;
+        }
+      }
+
+      const endTime =
+        typeof payload.time === 'number' && Number.isFinite(payload.time) && payload.time >= 0
+          ? payload.time
+          : roomManager.getCurrentTime(current);
+      const state = roomManager.setPlayback(roomId, { isPlaying: false, baseTime: endTime });
+      roomManager.broadcast(roomId, 'playback:state', { ...state, actor: user.displayName });
+    });
+
     socket.on('playback:sync_request', (cb?: (res: Record<string, unknown>) => void) => {
       const roomId = sdata.roomId;
       if (!roomId) return;

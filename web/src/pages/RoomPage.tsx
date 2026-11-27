@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { MessageSquare, ListVideo, Users, XCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { MessageSquare, ListVideo, Users, XCircle, ListEnd, PauseCircle } from 'lucide-react';
 import { apiFetch } from '../api';
 import { useRoomSession } from '../hooks/useRoomSession';
 import { copyText } from '../lib/clipboard';
+import { getSameFolderSiblings } from '../lib/playlistFolders';
 import { useTheme } from '../theme';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { ChatPanel } from '../components/ChatPanel';
@@ -53,6 +54,13 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
   const [showSettings, setShowSettings] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [autoNext, setAutoNext] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('syncwatch_auto_next') !== 'false';
+    } catch {
+      return true;
+    }
+  });
 
   const canManage = Boolean(room && (user.role === 'admin' || room.hostId === user.id));
   const canControl = Boolean(room && (user.role === 'admin' || room.hostId === user.id || room.controlMode === 'all'));
@@ -102,9 +110,25 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
     };
   }, [roomId, activeItemId, forceRemux, roomAccessToken]);
 
-  const currentIdx = playlist.findIndex((p) => p.id === activeItemId);
-  const hasPrev = currentIdx > 0;
-  const hasNext = currentIdx >= 0 && currentIdx < playlist.length - 1;
+  const { prevItem, nextItem } = useMemo(
+    () => getSameFolderSiblings(playlist, activeItemId),
+    [playlist, activeItemId]
+  );
+  const hasPrev = Boolean(prevItem);
+  const hasNext = Boolean(nextItem);
+
+  const toggleAutoNext = () => {
+    setAutoNext((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('syncwatch_auto_next', next ? 'true' : 'false');
+      } catch {
+        // ignore
+      }
+      showToast(next ? '已开启：播完自动播放同目录下一集' : '已关闭：播完后暂停播放');
+      return next;
+    });
+  };
 
   const toggleControlLock = async () => {
     if (!room || !canManage) return;
@@ -155,6 +179,26 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
   const handleCancelPlayback = () => {
     emitPlayback('playback:clear', {});
     showToast('已取消当前播放');
+  };
+
+  const handleVideoEnded = (endedItemId: number, movieTime: number) => {
+    if (!canControl) return;
+    if (autoNext && nextItem) {
+      emitPlayback('playback:ended', {
+        itemId: endedItemId,
+        autoNext: true,
+        nextItemId: nextItem.id,
+        time: movieTime,
+      });
+      showToast(`自动连播下一集: ${nextItem.title}`);
+    } else {
+      emitPlayback('playback:ended', {
+        itemId: endedItemId,
+        autoNext: false,
+        time: movieTime,
+      });
+      showToast(autoNext ? '本目录已全部播放完毕' : '当前视频已播放完毕');
+    }
   };
 
   const handleMemberAction = async (
@@ -251,9 +295,10 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
             onPause={(t) => emitPlayback('playback:pause', { time: t })}
             onSeek={(t) => emitPlayback('playback:seek', { time: t })}
             onRateChange={(rate) => emitPlayback('playback:rate', { rate })}
-            onPrev={() => hasPrev && handleSelectEpisode(playlist[currentIdx - 1].id)}
-            onNext={() => hasNext && handleSelectEpisode(playlist[currentIdx + 1].id)}
+            onPrev={() => prevItem && handleSelectEpisode(prevItem.id)}
+            onNext={() => nextItem && handleSelectEpisode(nextItem.id)}
             onResync={handleResync}
+            onEnded={handleVideoEnded}
             onSendDanmaku={(text, color, mode) => sendChatOrDanmaku(text, true, color, mode)}
             latestDanmaku={latestDanmaku}
             onSyncDelta={setSyncDelta}
@@ -276,14 +321,28 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
                   </span>
                 )}
                 {canControl && (
-                  <button
-                    onClick={handleCancelPlayback}
-                    title="取消当前正在播放的视频并停止同步"
-                    className="font-sans flex items-center gap-1 rounded-lg border border-red-400/35 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1 text-[11px] font-medium text-red-600 dark:text-red-300 transition"
-                  >
-                    <XCircle className="w-3.5 h-3.5" />
-                    取消播放
-                  </button>
+                  <>
+                    <button
+                      onClick={toggleAutoNext}
+                      title="切换当前视频播放完后的行为：自动播放同目录下一集 / 暂停播放"
+                      className={`font-sans flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                        autoNext
+                          ? 'border-pink-400/45 bg-pink-500/12 hover:bg-pink-500/20 text-pink-600 dark:text-pink-300'
+                          : 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {autoNext ? <ListEnd className="w-3.5 h-3.5" /> : <PauseCircle className="w-3.5 h-3.5" />}
+                      {autoNext ? '播完连播' : '播完暂停'}
+                    </button>
+                    <button
+                      onClick={handleCancelPlayback}
+                      title="取消当前正在播放的视频并停止同步"
+                      className="font-sans flex items-center gap-1 rounded-lg border border-red-400/35 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1 text-[11px] font-medium text-red-600 dark:text-red-300 transition"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      取消播放
+                    </button>
+                  </>
                 )}
               </div>
             </div>

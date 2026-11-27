@@ -94,3 +94,30 @@ export function buildPlaylistFolderView(
     items,
   };
 }
+
+export function getSameFolderSiblings(
+  playlist: PlaylistItem[],
+  itemId: number | null
+): {
+  items: PlaylistItem[];
+  currentIndex: number;
+  prevItem: PlaylistItem | null;
+  nextItem: PlaylistItem | null;
+} {
+  if (itemId === null) {
+    return { items: [], currentIndex: -1, prevItem: null, nextItem: null };
+  }
+  const active = playlist.find((p) => p.id === itemId);
+  if (!active) {
+    return { items: [], currentIndex: -1, prevItem: null, nextItem: null };
+  }
+  const folder = normalizeFolderPath(active.meta?.folderPath);
+  const items = playlist.filter((p) => normalizeFolderPath(p.meta?.folderPath) === folder);
+  const currentIndex = items.findIndex((p) => p.id === itemId);
+  return {
+    items,
+    currentIndex,
+    prevItem: currentIndex > 0 ? items[currentIndex - 1] : null,
+    nextItem: currentIndex >= 0 && currentIndex < items.length - 1 ? items[currentIndex + 1] : null,
+  };
+}

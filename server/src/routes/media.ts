@@ -13,10 +13,11 @@ import { roomPolicy } from '../services/roomPolicy.js';
 import { proxyMediaStream } from '../services/streamProxy.js';
 import type { PlaylistItemRow } from '../types.js';
 
-function makeStableCacheKey(item: PlaylistItemRow, forceTranscode: boolean): string {
+function makeStableCacheKey(item: PlaylistItemRow, forceTranscode: boolean, startSec = 0): string {
+  const startPart = startSec > 0 ? `:s${startSec}` : '';
   return crypto
     .createHash('sha1')
-    .update(`${item.id}:${item.source_type}:${item.source_ref}:${forceTranscode ? 'tx' : 'copy'}`)
+    .update(`${item.id}:${item.source_type}:${item.source_ref}:${forceTranscode ? 'tx' : 'copy'}${startPart}`)
     .digest('hex')
     .slice(0, 16);
 }
@@ -64,12 +65,14 @@ export async function mediaRoutes(app: FastifyInstance) {
       const st = signStreamToken(req.user!.id, roomId, item.id);
       const subtitles: SubtitleTrack[] = await strategy.discoverSubtitles(item, st);
 
+      const canDirectLink =
+        (item.source_type === 'web' || item.source_type === 'openlist') &&
+        !resolved.useProxy &&
+        (!resolved.headers || Object.keys(resolved.headers).length === 0);
+
       if (!forceRemux && !forceTranscode && (resolved.ext === '.m3u8' || resolved.ext === '.flv')) {
         const mode = resolved.ext === '.m3u8' ? ('hls' as const) : ('flv' as const);
-        const playUrl =
-          item.source_type === 'web' && !resolved.useProxy
-            ? resolved.input
-            : `/api/media/stream/${item.id}?st=${encodeURIComponent(st)}`;
+        const playUrl = canDirectLink ? resolved.input : `/api/media/stream/${item.id}?st=${encodeURIComponent(st)}`;
         return {
           itemId: item.id,
           title: item.title,
@@ -99,7 +102,11 @@ export async function mediaRoutes(app: FastifyInstance) {
 
       const shouldRemux = forceRemux || forceTranscode || Boolean(probe?.needsRemux) || resolved.ext === '.mkv';
       if (shouldRemux) {
-        const q = forceTranscode || probe?.needsVideoTranscode ? '&tx=1' : '';
+        const shouldTranscode =
+          forceTranscode ||
+          Boolean(probe?.needsVideoTranscode) ||
+          (forceRemux && (!probe || !probe.needsRemux));
+        const q = shouldTranscode ? '&tx=1' : '';
         return {
           itemId: item.id,
           title: item.title,
@@ -110,10 +117,7 @@ export async function mediaRoutes(app: FastifyInstance) {
         };
       }
 
-      const playUrl =
-        item.source_type === 'web' && !resolved.useProxy
-          ? resolved.input
-          : `/api/media/stream/${item.id}?st=${encodeURIComponent(st)}`;
+      const playUrl = canDirectLink ? resolved.input : `/api/media/stream/${item.id}?st=${encodeURIComponent(st)}`;
 
       return {
         itemId: item.id,
@@ -144,9 +148,11 @@ export async function mediaRoutes(app: FastifyInstance) {
 
   app.get('/api/media/remux/:itemId/:file', async (req, reply) => {
     const { itemId, file } = req.params as { itemId: string; file: string };
-    const query = req.query as { st?: string; tx?: string };
+    const query = req.query as { st?: string; tx?: string; start?: string };
     const st = (query.st || '').toString();
     const forceTranscode = query.tx === '1';
+    const rawStart = Number(query.start || 0);
+    const startSec = Number.isFinite(rawStart) && rawStart > 0 ? Math.min(Math.floor(rawStart), 12 * 3600) : 0;
 
     const auth = resolveAuthorizedStreamItem(itemId, st);
     if (!auth.ok) return reply.code(auth.status).send({ error: auth.error });
@@ -160,10 +166,13 @@ export async function mediaRoutes(app: FastifyInstance) {
     try {
       const strategy = getMediaSourceStrategy(item.source_type);
       const resolved = await strategy.resolveStreamSource(item);
-      const cacheKey = makeStableCacheKey(item, forceTranscode);
+      const cacheKey = makeStableCacheKey(item, forceTranscode, startSec);
+      const groupKey = `${item.id}:${forceTranscode ? 'tx' : 'copy'}`;
       const outDir = await ensureHlsRemux(cacheKey, resolved.input, {
         headers: resolved.headers,
         forceTranscode,
+        startSec,
+        groupKey,
       });
 
       const targetPath = path.join(outDir, file);
@@ -173,13 +182,13 @@ export async function mediaRoutes(app: FastifyInstance) {
 
       if (file.endsWith('.m3u8')) {
         const raw = fs.readFileSync(targetPath, 'utf-8');
-        const q = forceTranscode ? '&tx=1' : '';
+        const extra = `${forceTranscode ? '&tx=1' : ''}${startSec > 0 ? `&start=${startSec}` : ''}`;
         const rewritten = raw
           .split(/\r?\n/)
           .map((line) => {
             const trimmed = line.trim();
             if (!trimmed || trimmed.startsWith('#')) return line;
-            return `${trimmed}?st=${encodeURIComponent(st)}${q}`;
+            return `${trimmed}?st=${encodeURIComponent(st)}${extra}`;
           })
           .join('\n');
         return reply

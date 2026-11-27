@@ -11,8 +11,11 @@ interface Options {
   autoplayBlocked: boolean;
   isDraggingSeekRef: RefObject<boolean>;
   bufferingRef: RefObject<boolean>;
+  remuxOffset?: number;
+  isRemuxMode?: boolean;
+  onRequestRemuxSeek?: (targetMovieTime: number) => void;
   onAutoplayBlocked: () => void;
-  onTimeAligned: (time: number) => void;
+  onTimeAligned: (movieTime: number) => void;
   onSyncDelta?: (deltaSeconds: number) => void;
 }
 
@@ -26,6 +29,9 @@ export function usePlaybackSync({
   autoplayBlocked,
   isDraggingSeekRef,
   bufferingRef,
+  remuxOffset = 0,
+  isRemuxMode = false,
+  onRequestRemuxSeek,
   onAutoplayBlocked,
   onTimeAligned,
   onSyncDelta,
@@ -36,10 +42,17 @@ export function usePlaybackSync({
   clockOffsetRef.current = clockOffsetMs;
   const syncModeRef = useRef(syncMode);
   syncModeRef.current = syncMode;
+  const remuxOffsetRef = useRef(remuxOffset);
+  remuxOffsetRef.current = remuxOffset;
+  const isRemuxModeRef = useRef(isRemuxMode);
+  isRemuxModeRef.current = isRemuxMode;
+  const onRequestRemuxSeekRef = useRef(onRequestRemuxSeek);
+  onRequestRemuxSeekRef.current = onRequestRemuxSeek;
 
   const isCatchingUpRef = useRef(false);
   const lastHardSeekAtRef = useRef(0);
   const lastReportedDeltaRef = useRef(0);
+  const lastRemuxRequestAtRef = useRef(0);
 
   const computeTargetTime = useCallback((pb: PlaybackState): number => {
     if (!pb.isPlaying) return pb.baseTime;
@@ -52,16 +65,44 @@ export function usePlaybackSync({
     isCatchingUpRef.current = false;
   }, []);
 
+  const isAtMediaEnd = useCallback((video: HTMLVideoElement, targetMovieTime: number): boolean => {
+    if (!video.ended) return false;
+    const localDur = Number.isFinite(video.duration) ? video.duration : 0;
+    return localDur <= 0 || targetMovieTime >= remuxOffsetRef.current + localDur - 1.5;
+  }, []);
+
+  const seekVideoToMovieTime = useCallback((video: HTMLVideoElement, targetMovieTime: number): boolean => {
+    if (!isRemuxModeRef.current) {
+      video.currentTime = targetMovieTime;
+      return true;
+    }
+
+    const offset = remuxOffsetRef.current;
+    const localDur = Number.isFinite(video.duration) ? video.duration : 0;
+    if (targetMovieTime >= offset - 0.5 && localDur > 0 && targetMovieTime <= offset + Math.max(0, localDur - 1)) {
+      video.currentTime = Math.max(0, targetMovieTime - offset);
+      return true;
+    }
+
+    if (Date.now() - lastRemuxRequestAtRef.current > 1500) {
+      lastRemuxRequestAtRef.current = Date.now();
+      onRequestRemuxSeekRef.current?.(targetMovieTime);
+    }
+    return false;
+  }, []);
+
   // Apply authoritative playback state events immediately (1.2s tolerance avoids local echo stutter)
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !playInfo || playInfo.itemId !== playback.itemId || video.readyState < 1) return;
 
     const target = computeTargetTime(playback);
-    if (Math.abs(video.currentTime - target) > 1.2) {
+    const currentMovieTime = remuxOffsetRef.current + video.currentTime;
+    if (Math.abs(currentMovieTime - target) > 1.2) {
       try {
-        video.currentTime = target;
-        lastHardSeekAtRef.current = Date.now();
+        if (seekVideoToMovieTime(video, target)) {
+          lastHardSeekAtRef.current = Date.now();
+        }
       } catch {
         // ignore
       }
@@ -69,7 +110,7 @@ export function usePlaybackSync({
 
     isCatchingUpRef.current = false;
     if (playback.isPlaying) {
-      if (video.paused) {
+      if (video.paused && !isAtMediaEnd(video, target)) {
         video.play().catch(onAutoplayBlocked);
       }
       video.playbackRate = playback.playbackRate || 1;
@@ -85,6 +126,8 @@ export function usePlaybackSync({
     playback.itemId,
     playInfo?.itemId,
     computeTargetTime,
+    isAtMediaEnd,
+    seekVideoToMovieTime,
     onAutoplayBlocked,
     videoRef,
   ]);
@@ -97,21 +140,23 @@ export function usePlaybackSync({
     if (!video || !playInfo || playInfo.itemId !== pb.itemId || video.readyState < 1) return;
 
     const target = computeTargetTime(pb);
+    const currentMovieTime = remuxOffsetRef.current + video.currentTime;
     isCatchingUpRef.current = false;
     video.playbackRate = pb.playbackRate || 1;
 
-    if (Math.abs(video.currentTime - target) > 0.15) {
+    if (Math.abs(currentMovieTime - target) > 0.15) {
       try {
-        video.currentTime = target;
-        onTimeAligned(target);
-        lastHardSeekAtRef.current = Date.now();
+        if (seekVideoToMovieTime(video, target)) {
+          onTimeAligned(target);
+          lastHardSeekAtRef.current = Date.now();
+        }
       } catch {
         // ignore
       }
     }
 
     if (pb.isPlaying) {
-      if (video.paused) {
+      if (video.paused && !isAtMediaEnd(video, target)) {
         video.play().catch(onAutoplayBlocked);
       }
     } else if (!video.paused) {
@@ -120,7 +165,17 @@ export function usePlaybackSync({
 
     lastReportedDeltaRef.current = 0;
     onSyncDelta?.(0);
-  }, [manualSyncTick, computeTargetTime, onAutoplayBlocked, onSyncDelta, onTimeAligned, playInfo, videoRef]);
+  }, [
+    manualSyncTick,
+    computeTargetTime,
+    isAtMediaEnd,
+    seekVideoToMovieTime,
+    onAutoplayBlocked,
+    onSyncDelta,
+    onTimeAligned,
+    playInfo,
+    videoRef,
+  ]);
 
   // Gentle hysteresis drift correction every 4 seconds
   useEffect(() => {
@@ -131,7 +186,12 @@ export function usePlaybackSync({
       if (isDraggingSeekRef.current || bufferingRef.current) return;
 
       const target = computeTargetTime(pb);
-      const diff = target - video.currentTime;
+      if (isAtMediaEnd(video, target)) {
+        isCatchingUpRef.current = false;
+        return;
+      }
+      const currentMovieTime = remuxOffsetRef.current + video.currentTime;
+      const diff = target - currentMovieTime;
       const absDiff = Math.abs(diff);
 
       if (Math.abs(diff - lastReportedDeltaRef.current) >= 0.15) {
@@ -150,7 +210,7 @@ export function usePlaybackSync({
       if (!pb.isPlaying) {
         if (!video.paused) video.pause();
         if (absDiff > 1.0) {
-          video.currentTime = target;
+          seekVideoToMovieTime(video, target);
         }
         isCatchingUpRef.current = false;
         return;
@@ -164,7 +224,7 @@ export function usePlaybackSync({
       const now = Date.now();
 
       if (absDiff >= 4.5 && now - lastHardSeekAtRef.current > 10000) {
-        video.currentTime = target;
+        seekVideoToMovieTime(video, target);
         video.playbackRate = baseRate;
         lastHardSeekAtRef.current = now;
         isCatchingUpRef.current = false;
@@ -185,6 +245,8 @@ export function usePlaybackSync({
     autoplayBlocked,
     bufferingRef,
     computeTargetTime,
+    isAtMediaEnd,
+    seekVideoToMovieTime,
     isDraggingSeekRef,
     onAutoplayBlocked,
     onSyncDelta,

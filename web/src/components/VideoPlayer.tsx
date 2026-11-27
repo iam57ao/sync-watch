@@ -4,6 +4,7 @@ import { Play, Minimize, Send, AlertTriangle, Loader2 } from 'lucide-react';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { usePlaybackSync } from '../hooks/usePlaybackSync';
 import { createMediaEngine, type MediaEngine } from '../lib/mediaEngine';
+import { shiftAssTimestamps, shiftVttTimestamps } from '../lib/subtitleShift';
 import { DanmakuOverlay } from './DanmakuOverlay';
 import { PlayerControls } from './PlayerControls';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -31,6 +32,7 @@ interface Props {
   onPrev: () => void;
   onNext: () => void;
   onResync: () => void;
+  onEnded?: (itemId: number, movieTime: number) => void;
   onSendDanmaku: (text: string, color: string, mode: 'scroll' | 'top' | 'bottom') => void;
   latestDanmaku: ChatMessage | null;
   onSyncDelta?: (deltaSeconds: number) => void;
@@ -58,6 +60,7 @@ export const VideoPlayer: React.FC<Props> = ({
   onPrev,
   onNext,
   onResync,
+  onEnded,
   onSendDanmaku,
   latestDanmaku,
   onSyncDelta,
@@ -83,6 +86,13 @@ export const VideoPlayer: React.FC<Props> = ({
   const [selectedSubId, setSelectedSubId] = useState<string>('off');
   const [vttBlobUrl, setVttBlobUrl] = useState<string | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [remuxState, setRemuxState] = useState<{ key: string; offset: number }>({ key: '', offset: 0 });
+
+  const isRemuxMode = playInfo?.mode === 'remux-hls';
+  const playKey = playInfo ? `${playInfo.itemId}:${playInfo.playUrl}` : '';
+  const remuxOffset = isRemuxMode && remuxState.key === playKey ? remuxState.offset : 0;
+  const remuxOffsetRef = useRef(0);
+  remuxOffsetRef.current = remuxOffset;
 
   const [dmText, setDmText] = useState('');
   const [dmColor, setDmColor] = useState('#ffffff');
@@ -106,6 +116,15 @@ export const VideoPlayer: React.FC<Props> = ({
 
   const handleAutoplayBlocked = useCallback(() => setAutoplayBlocked(true), []);
 
+  const requestRemuxSeek = useCallback(
+    (targetMovieTime: number) => {
+      if (!playKey || !isRemuxMode) return;
+      const nextOffset = Math.max(0, Math.floor(targetMovieTime / 10) * 10);
+      setRemuxState((prev) => (prev.key === playKey && prev.offset === nextOffset ? prev : { key: playKey, offset: nextOffset }));
+    },
+    [playKey, isRemuxMode]
+  );
+
   const { playbackRef, computeTargetTime, resetCatchUp } = usePlaybackSync({
     videoRef,
     playInfo,
@@ -116,12 +135,35 @@ export const VideoPlayer: React.FC<Props> = ({
     autoplayBlocked,
     isDraggingSeekRef,
     bufferingRef,
+    remuxOffset,
+    isRemuxMode,
+    onRequestRemuxSeek: requestRemuxSeek,
     onAutoplayBlocked: handleAutoplayBlocked,
     onTimeAligned: setCurrentTime,
     onSyncDelta,
   });
 
-  // Load media engine whenever playInfo changes
+  // Initialize remux offset & probe duration when playInfo changes
+  useEffect(() => {
+    if (!playInfo) {
+      setRemuxState({ key: '', offset: 0 });
+      setDuration(0);
+      setCurrentTime(0);
+      return;
+    }
+    setSelectedSubId(playInfo.subtitles.length > 0 ? playInfo.subtitles[0].id : 'off');
+    setDuration(playInfo.probe?.duration || 0);
+    setCurrentTime(0);
+    if (playInfo.mode === 'remux-hls') {
+      const target = playbackRef.current.itemId === playInfo.itemId ? computeTargetTime(playbackRef.current) : 0;
+      const initialOffset = target >= 20 ? Math.floor(target / 10) * 10 : 0;
+      setRemuxState({ key: playKey, offset: initialOffset });
+    } else {
+      setRemuxState({ key: playKey, offset: 0 });
+    }
+  }, [playKey, playInfo, computeTargetTime, playbackRef]);
+
+  // Load media engine whenever playInfo or remuxOffset changes
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -143,22 +185,32 @@ export const VideoPlayer: React.FC<Props> = ({
       return;
     }
 
-    setSelectedSubId(playInfo.subtitles.length > 0 ? playInfo.subtitles[0].id : 'off');
+    if (playInfo.mode === 'remux-hls' && remuxState.key !== playKey) {
+      return;
+    }
+
+    const activeOffset = playInfo.mode === 'remux-hls' ? remuxOffset : 0;
+    const effectiveUrl =
+      playInfo.mode === 'remux-hls' && activeOffset > 0
+        ? `${playInfo.playUrl}${playInfo.playUrl.includes('?') ? '&' : '?'}start=${activeOffset}`
+        : playInfo.playUrl;
 
     const engine = createMediaEngine(playInfo.mode);
     engineRef.current = engine;
-    engine.attach(video, playInfo.playUrl, {
+    engine.attach(video, effectiveUrl, {
       onReady: () => {
-        const target = computeTargetTime(playbackRef.current);
-        if (Number.isFinite(target) && target > 0.2) {
+        const pb = playbackRef.current;
+        const target = pb.itemId === playInfo.itemId ? computeTargetTime(pb) : 0;
+        const localTarget = Math.max(0, target - activeOffset);
+        if (Number.isFinite(localTarget) && localTarget > 0.2) {
           try {
-            video.currentTime = target;
+            video.currentTime = localTarget;
           } catch {
             // ignore
           }
         }
-        video.playbackRate = playbackRef.current.playbackRate || 1;
-        if (playbackRef.current.isPlaying) {
+        video.playbackRate = pb.playbackRate || 1;
+        if (pb.itemId === playInfo.itemId && pb.isPlaying) {
           video.play().catch(handleAutoplayBlocked);
         } else {
           video.pause();
@@ -171,9 +223,9 @@ export const VideoPlayer: React.FC<Props> = ({
       engine.destroy();
       engineRef.current = null;
     };
-  }, [playInfo?.itemId, playInfo?.playUrl, playInfo?.mode, computeTargetTime, handleAutoplayBlocked, playbackRef, resetCatchUp]);
+  }, [playKey, remuxOffset, remuxState.key, playInfo, computeTargetTime, handleAutoplayBlocked, playbackRef, resetCatchUp]);
 
-  // Subtitle loading (VTT / ASS)
+  // Subtitle loading (VTT / ASS) with automatic remux offset shifting
   useEffect(() => {
     const video = videoRef.current;
     const container = assContainerRef.current;
@@ -185,8 +237,11 @@ export const VideoPlayer: React.FC<Props> = ({
     setVttBlobUrl(null);
 
     if (!video || !playInfo || selectedSubId === 'off') return;
+    if (playInfo.mode === 'remux-hls' && remuxState.key !== playKey) return;
     const track = playInfo.subtitles.find((s) => s.id === selectedSubId);
     if (!track) return;
+
+    const activeOffset = playInfo.mode === 'remux-hls' ? remuxOffset : 0;
 
     fetch(track.url)
       .then((r) => {
@@ -195,13 +250,20 @@ export const VideoPlayer: React.FC<Props> = ({
       })
       .then((text) => {
         if (cancelled) return;
+        const shiftedText =
+          activeOffset > 0
+            ? track.format === 'ass'
+              ? shiftAssTimestamps(text, activeOffset)
+              : shiftVttTimestamps(text, activeOffset)
+            : text;
+
         if (track.format === 'ass' && container) {
-          assInstanceRef.current = new ASS(text, video, {
+          assInstanceRef.current = new ASS(shiftedText, video, {
             container,
             resampling: 'video_height',
           });
         } else {
-          const blob = new Blob([text], { type: 'text/vtt' });
+          const blob = new Blob([shiftedText], { type: 'text/vtt' });
           revokedUrl = URL.createObjectURL(blob);
           setVttBlobUrl(revokedUrl);
         }
@@ -214,7 +276,7 @@ export const VideoPlayer: React.FC<Props> = ({
       assInstanceRef.current = null;
       if (revokedUrl) URL.revokeObjectURL(revokedUrl);
     };
-  }, [selectedSubId, playInfo?.itemId, playInfo?.playUrl]);
+  }, [selectedSubId, playKey, remuxOffset, remuxState.key, playInfo]);
 
   useEffect(() => {
     return () => {
@@ -230,11 +292,32 @@ export const VideoPlayer: React.FC<Props> = ({
     }, 3500);
   };
 
+  const syncDurationFromVideo = (v: HTMLVideoElement) => {
+    const rawDur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+    const probed = playInfo?.probe?.duration || 0;
+    if (isRemuxMode) {
+      setDuration(Math.max(probed, remuxOffsetRef.current + rawDur));
+    } else {
+      setDuration(rawDur > 0 ? rawDur : probed);
+    }
+  };
+
   const togglePlayPause = () => {
     const video = videoRef.current;
     if (!video || !canControl || !playInfo) return;
-    if (playback.isPlaying) onPause(video.currentTime);
-    else onPlay(video.currentTime);
+    const movieTime = remuxOffsetRef.current + video.currentTime;
+    if (playback.isPlaying) {
+      onPause(movieTime);
+    } else if (video.ended || (duration > 0 && movieTime >= duration - 1)) {
+      if (isRemuxMode && remuxOffsetRef.current > 0) {
+        requestRemuxSeek(0);
+      } else {
+        video.currentTime = 0;
+      }
+      onPlay(0);
+    } else {
+      onPlay(movieTime);
+    }
   };
 
   const handleVideoSurfaceClick = () => {
@@ -287,7 +370,7 @@ export const VideoPlayer: React.FC<Props> = ({
           ref={videoRef}
           playsInline
           webkit-playsinline="true"
-          crossOrigin="anonymous"
+          crossOrigin={playInfo?.playUrl.startsWith('/') ? 'anonymous' : undefined}
           onClick={handleVideoSurfaceClick}
           onPlay={() => setIsPlayingLocal(true)}
           onPause={() => setIsPlayingLocal(false)}
@@ -305,14 +388,28 @@ export const VideoPlayer: React.FC<Props> = ({
           }}
           onTimeUpdate={() => {
             if (!isDraggingSeekRef.current && videoRef.current) {
-              setCurrentTime(videoRef.current.currentTime);
+              setCurrentTime(remuxOffsetRef.current + videoRef.current.currentTime);
             }
+          }}
+          onDurationChange={() => {
+            if (videoRef.current) syncDurationFromVideo(videoRef.current);
           }}
           onLoadedMetadata={() => {
             if (videoRef.current) {
-              setDuration(videoRef.current.duration || playInfo?.probe?.duration || 0);
+              syncDurationFromVideo(videoRef.current);
               videoRef.current.volume = volume;
               videoRef.current.muted = muted;
+            }
+          }}
+          onEnded={() => {
+            const video = videoRef.current;
+            const movieTime = remuxOffsetRef.current + (video?.currentTime || 0);
+            if (isRemuxMode && playInfo?.probe?.duration && movieTime < playInfo.probe.duration - 5) {
+              return;
+            }
+            setIsPlayingLocal(false);
+            if (playInfo) {
+              onEnded?.(playInfo.itemId, movieTime);
             }
           }}
           onError={() => {
@@ -320,7 +417,7 @@ export const VideoPlayer: React.FC<Props> = ({
           }}
           className="w-full h-full object-contain bg-black cursor-pointer"
         >
-          {vttBlobUrl && <track kind="subtitles" src={vttBlobUrl} default label="字幕" />}
+          {vttBlobUrl && <track key={vttBlobUrl} kind="subtitles" src={vttBlobUrl} default label="字幕" />}
         </video>
 
         <div ref={assContainerRef} className="pointer-events-none absolute inset-0 z-10 overflow-hidden" />
@@ -383,7 +480,18 @@ export const VideoPlayer: React.FC<Props> = ({
                 setAutoplayBlocked(false);
                 const video = videoRef.current;
                 if (video) {
-                  video.currentTime = computeTargetTime(playbackRef.current);
+                  const target = computeTargetTime(playbackRef.current);
+                  if (isRemuxMode) {
+                    const offset = remuxOffsetRef.current;
+                    const localDur = Number.isFinite(video.duration) ? video.duration : 0;
+                    if (target >= offset - 0.5 && localDur > 0 && target <= offset + Math.max(0, localDur - 1)) {
+                      video.currentTime = Math.max(0, target - offset);
+                    } else {
+                      requestRemuxSeek(target);
+                    }
+                  } else {
+                    video.currentTime = target;
+                  }
                   video.play().catch(() => {});
                 }
               }}
@@ -424,7 +532,18 @@ export const VideoPlayer: React.FC<Props> = ({
           onSeekCommit={(val) => {
             isDraggingSeekRef.current = false;
             if (canControl) {
-              if (videoRef.current) videoRef.current.currentTime = val;
+              const video = videoRef.current;
+              if (isRemuxMode) {
+                const offset = remuxOffsetRef.current;
+                const localDur = video && Number.isFinite(video.duration) ? video.duration : 0;
+                if (video && val >= offset - 0.5 && localDur > 0 && val <= offset + Math.max(0, localDur - 1)) {
+                  video.currentTime = Math.max(0, val - offset);
+                } else {
+                  requestRemuxSeek(val);
+                }
+              } else if (video) {
+                video.currentTime = val;
+              }
               onSeek(val);
             }
           }}
