@@ -1,0 +1,21 @@
+services:
+  sync-watch:
+    build: .
+    container_name: sync-watch
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - ./media:/media:ro
+      - ./data:/data
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+      - MEDIA_DIR=/media
+      - PUBLIC_DIR=/app/public
+      - JWT_SECRET=${JWT_SECRET:-}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
+      - ALLOW_REGISTRATION=${ALLOW_REGISTRATION:-true}
+      - DEFAULT_LOCAL_MEDIA_ACCESS=${DEFAULT_LOCAL_MEDIA_ACCESS:-false}
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}

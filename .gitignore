@@ -1,0 +1,21 @@
+# Dependencies & build outputs
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+
+# Runtime data, database, secrets & FFmpeg caches
+data/
+server/data/
+.env
+.env.local
+
+# Local media files (keep directory placeholder if present)
+media/*
+!media/.gitkeep
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
