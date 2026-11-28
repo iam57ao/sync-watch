@@ -3,8 +3,17 @@ node_modules
 dist
 **/dist
 data
+server/data
+docs
 media/*
 !media/.gitkeep
 .git
 .env
+.env.*
 *.log
+*.md
+Dockerfile
+docker-compose*.yml
+.vscode
+.idea
+.DS_Store
