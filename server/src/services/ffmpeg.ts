@@ -186,6 +186,24 @@ function isRemuxDirReusable(cacheKey: string, outDir: string): boolean {
   }
 }
 
+function touchDir(dirPath: string): void {
+  const now = new Date();
+  try {
+    fs.utimesSync(dirPath, now, now);
+  } catch {
+    // ignore
+  }
+}
+
+export function getReusableRemuxDir(cacheKey: string): string | null {
+  const outDir = path.join(config.cacheDir, cacheKey);
+  if (!isRemuxDirReusable(cacheKey, outDir)) {
+    return null;
+  }
+  touchDir(outDir);
+  return outDir;
+}
+
 export async function ensureHlsRemux(
   cacheKey: string,
   input: string,
@@ -200,14 +218,9 @@ export async function ensureHlsRemux(
   const outDir = path.join(config.cacheDir, cacheKey);
   const playlistPath = path.join(outDir, 'index.m3u8');
 
-  if (isRemuxDirReusable(cacheKey, outDir)) {
-    const now = new Date();
-    try {
-      fs.utimesSync(outDir, now, now);
-    } catch {
-      // ignore
-    }
-    return outDir;
+  const reusable = getReusableRemuxDir(cacheKey);
+  if (reusable) {
+    return reusable;
   }
 
   const existing = activeRemuxes.get(cacheKey);
@@ -309,10 +322,12 @@ export async function ensureHlsRemux(
         return outDir;
       }
       if (spawnErr) {
+        fs.rmSync(outDir, { recursive: true, force: true });
         throw spawnErr;
       }
       if (exited) {
         if (hasPlaylist) return outDir;
+        fs.rmSync(outDir, { recursive: true, force: true });
         throw new Error(`FFmpeg remux failed (code ${exitCode}): ${stderrLog}`);
       }
       await new Promise((r) => setTimeout(r, 250));
@@ -322,6 +337,7 @@ export async function ensureHlsRemux(
       return outDir;
     }
     proc.kill('SIGKILL');
+    fs.rmSync(outDir, { recursive: true, force: true });
     throw new Error(`FFmpeg remux timed out waiting for first segment: ${stderrLog}`);
   })();
 
@@ -333,6 +349,23 @@ export async function ensureHlsRemux(
   }
 }
 
+export function getCachedSubtitlePath(
+  cacheKey: string,
+  streamIndex: number,
+  targetFormat: 'ass' | 'vtt'
+): string | null {
+  const subKey = `${cacheKey}_s${streamIndex}.${targetFormat}`;
+  const outPath = path.join(config.subCacheDir, subKey);
+  try {
+    if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) {
+      return outPath;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export async function extractEmbeddedSubtitle(
   cacheKey: string,
   input: string,
@@ -342,10 +375,11 @@ export async function extractEmbeddedSubtitle(
 ): Promise<string> {
   fs.mkdirSync(config.subCacheDir, { recursive: true });
   const subKey = `${cacheKey}_s${streamIndex}.${targetFormat}`;
-  const outPath = path.join(config.subCacheDir, subKey);
-  if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) {
-    return outPath;
+  const cached = getCachedSubtitlePath(cacheKey, streamIndex, targetFormat);
+  if (cached) {
+    return cached;
   }
+  const outPath = path.join(config.subCacheDir, subKey);
 
   const inflight = activeSubExtractions.get(subKey);
   if (inflight) {

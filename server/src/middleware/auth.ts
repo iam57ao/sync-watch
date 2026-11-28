@@ -30,7 +30,7 @@ export async function requireAuth(req: FastifyRequest, reply: FastifyReply) {
 
   const user = authenticateToken(token);
   if (!user) {
-    return reply.code(401).send({ error: 'Unauthorized' });
+    return reply.code(401).send({ error: '登录状态已失效，请重新登录' });
   }
   req.user = user;
 }
@@ -39,6 +39,6 @@ export async function requireAdmin(req: FastifyRequest, reply: FastifyReply) {
   await requireAuth(req, reply);
   if (reply.sent) return;
   if (req.user?.role !== 'admin') {
-    return reply.code(403).send({ error: 'Admin permission required' });
+    return reply.code(403).send({ error: '需要系统管理员权限' });
   }
 }

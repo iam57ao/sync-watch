@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>SyncWatch — 同步追番放映室</title>
+    <title>SyncWatch — 同步观影放映室</title>
     <script>
       (function () {
         try {
           var saved = localStorage.getItem('syncwatch_theme');
-          var isDark = saved ? saved === 'dark' : true;
+          var isDark = saved === 'dark';
           document.documentElement.classList.toggle('dark', isDark);
         } catch (e) {
-          document.documentElement.classList.add('dark');
+          document.documentElement.classList.remove('dark');
         }
       })();
     </script>

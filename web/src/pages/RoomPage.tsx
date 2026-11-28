@@ -12,13 +12,14 @@ import { MembersPanel } from '../components/MembersPanel';
 import { MediaPickerModal } from '../components/MediaPickerModal';
 import { RoomHeader } from '../components/RoomHeader';
 import { InviteModal, RoomSettingsModal } from '../components/RoomModals';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { PlayInfo, User } from '../types';
 
 interface Props {
   roomId: string;
   initialPassword?: string;
   user: User;
-  onLeave: () => void;
+  onLeave: (notice?: string) => void;
 }
 
 export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLeave }) => {
@@ -53,6 +54,7 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
   const [showPicker, setShowPicker] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [confirmDeleteRoom, setConfirmDeleteRoom] = useState(false);
   const [copied, setCopied] = useState(false);
   const [autoNext, setAutoNext] = useState<boolean>(() => {
     try {
@@ -229,7 +231,6 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
   };
 
   const handleDeleteRoom = async () => {
-    if (!confirm('确定要解散此放映室吗？')) return;
     try {
       await apiFetch(`/api/rooms/${roomId}`, { method: 'DELETE' });
       onLeave();
@@ -250,7 +251,7 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 transition-colors">
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 transition-colors pb-safe">
       <RoomHeader
         roomId={roomId}
         room={room}
@@ -260,7 +261,7 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
         canManage={canManage}
         copied={copied}
         theme={theme}
-        onLeave={onLeave}
+        onLeave={() => onLeave()}
         onToggleSyncMode={() => setSyncMode((m) => (m === 'auto' ? 'manual' : 'auto'))}
         onToggleControlLock={toggleControlLock}
         onInviteClick={handleInviteClick}
@@ -311,7 +312,7 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
               </div>
               <div className="flex items-center gap-2 font-mono text-[11px] ml-auto">
                 {playInfo && (
-                  <span className="rounded bg-cyan-50 dark:bg-slate-800 px-2 py-0.5 text-cyan-700 dark:text-cyan-300">
+                  <span className="rounded bg-pink-500/10 dark:bg-slate-800 px-2 py-0.5 text-pink-600 dark:text-pink-300">
                     {playInfo.mode}
                   </span>
                 )}
@@ -323,21 +324,23 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
                 {canControl && (
                   <>
                     <button
+                      type="button"
                       onClick={toggleAutoNext}
                       title="切换当前视频播放完后的行为：自动播放同目录下一集 / 暂停播放"
-                      className={`font-sans flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
-                        autoNext
-                          ? 'border-pink-400/45 bg-pink-500/12 hover:bg-pink-500/20 text-pink-600 dark:text-pink-300'
-                          : 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
+                      className="font-sans h-7 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 px-2.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition"
                     >
-                      {autoNext ? <ListEnd className="w-3.5 h-3.5" /> : <PauseCircle className="w-3.5 h-3.5" />}
+                      {autoNext ? (
+                        <ListEnd className="w-3.5 h-3.5 text-pink-500 dark:text-pink-400" />
+                      ) : (
+                        <PauseCircle className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
+                      )}
                       {autoNext ? '播完连播' : '播完暂停'}
                     </button>
                     <button
+                      type="button"
                       onClick={handleCancelPlayback}
                       title="取消当前正在播放的视频并停止同步"
-                      className="font-sans flex items-center gap-1 rounded-lg border border-red-400/35 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1 text-[11px] font-medium text-red-600 dark:text-red-300 transition"
+                      className="font-sans h-7 inline-flex items-center gap-1 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50/80 dark:bg-red-500/10 hover:bg-red-100/80 dark:hover:bg-red-500/20 px-2.5 text-[11px] font-medium text-red-600 dark:text-red-300 transition"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       取消播放
@@ -408,6 +411,7 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
             )}
             {sideTab === 'members' && room && (
               <MembersPanel
+                roomId={roomId}
                 members={members}
                 hostId={room.hostId}
                 currentUser={user}
@@ -442,9 +446,21 @@ export const RoomPage: React.FC<Props> = ({ roomId, initialPassword, user, onLea
           room={room}
           onClose={() => setShowSettings(false)}
           onSave={handleSaveRoomSettings}
-          onDelete={handleDeleteRoom}
+          onDelete={() => {
+            setShowSettings(false);
+            setConfirmDeleteRoom(true);
+          }}
         />
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteRoom}
+        title="解散放映室"
+        description={`确定要解散房间「${room?.name || ''}」吗？房间与片单将被永久删除，所有成员将被移出。`}
+        confirmText="确认解散"
+        onConfirm={handleDeleteRoom}
+        onClose={() => setConfirmDeleteRoom(false)}
+      />
     </div>
   );
 };

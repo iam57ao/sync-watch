@@ -44,13 +44,13 @@ export function setupSocket(io: Server) {
         const roomId = payload?.roomId;
         const room = roomManager.getRoomRow(roomId);
         if (!room) {
-          cb?.({ ok: false, error: 'Room not found' });
+          cb?.({ ok: false, error: '房间不存在或已解散' });
           return;
         }
 
         const access = roomManager.canAccessRoom(user, room, payload.password);
         if (!access.ok) {
-          cb?.({ ok: false, error: access.reason || 'Access denied' });
+          cb?.({ ok: false, error: access.reason || '无权进入该房间' });
           return;
         }
 
@@ -76,7 +76,7 @@ export function setupSocket(io: Server) {
           username: user.username,
           displayName: user.displayName,
           role: user.role,
-          text: `${user.displayName} joined the room`,
+          text: `${user.displayName} 加入了房间`,
           isDanmaku: false,
           color: '#94a3b8',
           mode: 'scroll',
@@ -104,17 +104,17 @@ export function setupSocket(io: Server) {
       socket.on(eventName, (payload: Record<string, unknown> = {}, cb?: (res: Record<string, unknown>) => void) => {
         const roomId = sdata.roomId;
         if (!roomId) {
-          cb?.({ ok: false, error: 'Not in a room' });
+          cb?.({ ok: false, error: '当前不在房间内' });
           return;
         }
         const room = roomManager.getRoomRow(roomId);
         if (!room) {
-          cb?.({ ok: false, error: 'Room not found' });
+          cb?.({ ok: false, error: '房间不存在或已解散' });
           return;
         }
         if (!roomManager.canControlRoom(user, room)) {
-          cb?.({ ok: false, error: 'Room is locked to host-only control' });
-          socket.emit('room:error', { error: 'Room is locked to host-only control' });
+          cb?.({ ok: false, error: '当前房间已锁定为仅房主可控' });
+          socket.emit('room:error', { error: '当前房间已锁定为仅房主可控' });
           return;
         }
         action(roomId, payload);
@@ -209,7 +209,7 @@ export function setupSocket(io: Server) {
       ) => {
         const roomId = sdata.roomId;
         if (!roomId) {
-          cb?.({ ok: false, error: 'Not in a room' });
+          cb?.({ ok: false, error: '当前不在房间内' });
           return;
         }
         const room = roomManager.getRoomRow(roomId);
@@ -217,14 +217,14 @@ export function setupSocket(io: Server) {
 
         const perm = roomManager.getMemberPermission(roomId, user.id);
         if (perm.is_muted === 1 && user.role !== 'admin') {
-          cb?.({ ok: false, error: 'You are muted in this room' });
-          socket.emit('room:error', { error: 'You are muted in this room' });
+          cb?.({ ok: false, error: '你在当前房间已被禁言' });
+          socket.emit('room:error', { error: '你在当前房间已被禁言' });
           return;
         }
 
         const text = (payload?.text || '').trim().slice(0, 300);
         if (!text) {
-          cb?.({ ok: false, error: 'Message cannot be empty' });
+          cb?.({ ok: false, error: '消息内容不能为空' });
           return;
         }
 

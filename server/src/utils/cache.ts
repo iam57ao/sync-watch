@@ -1,10 +1,18 @@
-const cacheRegistry = new Set<TtlCache<unknown>>();
+export interface Prunable {
+  pruneExpired(): void;
+}
+
+const cacheRegistry = new Set<Prunable>();
+
+export function registerPrunable(target: Prunable): void {
+  cacheRegistry.add(target);
+}
 
 /**
  * Bounded in-memory TTL/LRU cache with single-flight (in-flight promise) deduplication.
  * Prevents thundering-herd probes / upstream API calls and unbounded memory growth.
  */
-export class TtlCache<V> {
+export class TtlCache<V> implements Prunable {
   private store = new Map<string, { value: V; expiresAt: number }>();
   private inflight = new Map<string, Promise<V>>();
 
@@ -12,7 +20,7 @@ export class TtlCache<V> {
     private readonly defaultTtlMs: number,
     private readonly maxEntries = 2000
   ) {
-    cacheRegistry.add(this as TtlCache<unknown>);
+    cacheRegistry.add(this);
   }
 
   get(key: string): V | undefined {

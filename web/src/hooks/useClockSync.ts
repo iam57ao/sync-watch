@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 
 export function useClockSync() {
@@ -8,6 +8,16 @@ export function useClockSync() {
   const offsetRef = useRef(0);
   const bestRttRef = useRef(Infinity);
   const initializedRef = useRef(false);
+  const burstTimersRef = useRef<number[]>([]);
+
+  const clearBurstTimers = useCallback(() => {
+    for (const id of burstTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    burstTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearBurstTimers, [clearBurstTimers]);
 
   const applySample = useCallback((t0: number, serverTime: number, options: { forceAccept?: boolean; isBurst?: boolean } = {}) => {
     const t1 = Date.now();
@@ -47,6 +57,7 @@ export function useClockSync() {
 
   const pingOnce = useCallback(
     (socket: Socket, isBurst = false) => {
+      if (!socket.connected) return;
       const t0 = Date.now();
       socket.emit('sync:ping', t0, (pong: { clientTime: number; serverTime: number }) => {
         if (typeof pong?.serverTime === 'number') {
@@ -59,13 +70,16 @@ export function useClockSync() {
 
   const runBurstCalibration = useCallback(
     (socket: Socket, isActive: () => boolean) => {
+      clearBurstTimers();
       bestRttRef.current = Infinity;
       initializedRef.current = false;
       pingOnce(socket, true);
-      window.setTimeout(() => isActive() && pingOnce(socket, true), 300);
-      window.setTimeout(() => isActive() && pingOnce(socket, true), 600);
+      burstTimersRef.current.push(
+        window.setTimeout(() => isActive() && pingOnce(socket, true), 300),
+        window.setTimeout(() => isActive() && pingOnce(socket, true), 600)
+      );
     },
-    [pingOnce]
+    [clearBurstTimers, pingOnce]
   );
 
   return {
@@ -74,5 +88,6 @@ export function useClockSync() {
     applySample,
     pingOnce,
     runBurstCalibration,
+    clearBurstTimers,
   };
 }

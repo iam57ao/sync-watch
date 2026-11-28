@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Tv, Lock, User as UserIcon, Sparkles, AlertCircle, Sun, Moon, RefreshCw, ShieldCheck } from 'lucide-react';
 import { apiFetch, setToken } from '../api';
+import { PasswordInput } from '../components/ui/PasswordInput';
 import { useTheme } from '../theme';
 import type { User } from '../types';
 
@@ -83,21 +84,22 @@ export const AuthPage: React.FC<Props> = ({ onAuthed }) => {
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-pink-50 via-white to-rose-100 dark:from-slate-950 dark:via-slate-900 dark:to-pink-950/35 relative transition-colors">
       <button
+        type="button"
         onClick={toggleTheme}
         title={theme === 'dark' ? '切换亮色模式' : '切换暗色模式'}
-        className="fixed top-4 right-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur p-2.5 text-slate-700 dark:text-slate-200 shadow-sm hover:scale-105 transition"
+        className="fixed top-4 right-4 h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 backdrop-blur text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-xs transition"
       >
-        {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
+        {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
       </button>
 
       <div className="w-full max-w-md rounded-2xl border border-pink-200/70 dark:border-slate-800 bg-white/90 dark:bg-slate-900/80 backdrop-blur-xl p-6 sm:p-8 shadow-2xl">
         <div className="flex items-center gap-3 mb-6">
-          <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-pink-400 to-rose-400 flex items-center justify-center shadow-lg shadow-pink-500/25">
+          <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-pink-400 to-rose-400 flex items-center justify-center shadow-sm shadow-pink-500/20">
             <Tv className="w-6 h-6 text-white" />
           </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">SyncWatch</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">同步追番 · 实时弹幕 · 共享影院</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">同步观影 · 实时弹幕 · 共享影院</p>
           </div>
         </div>
 
@@ -108,16 +110,16 @@ export const AuthPage: React.FC<Props> = ({ onAuthed }) => {
           </div>
         )}
 
-        <div className="flex rounded-xl bg-slate-100 dark:bg-slate-950/70 p-1 mb-6 border border-slate-200 dark:border-slate-800">
+        <div className="flex rounded-lg bg-slate-100 dark:bg-slate-950/70 p-1 mb-6 border border-slate-200 dark:border-slate-800">
           <button
             type="button"
             onClick={() => {
               setMode('login');
               setError('');
             }}
-            className={`flex-1 py-2 text-sm font-medium rounded-lg transition ${
+            className={`flex-1 h-8 text-sm font-medium rounded-md transition ${
               mode === 'login'
-                ? 'bg-pink-500 text-white shadow'
+                ? 'bg-pink-500 text-white shadow-xs'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -130,9 +132,9 @@ export const AuthPage: React.FC<Props> = ({ onAuthed }) => {
               setMode('register');
               setError('');
             }}
-            className={`flex-1 py-2 text-sm font-medium rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`flex-1 h-8 text-sm font-medium rounded-md transition disabled:opacity-40 disabled:cursor-not-allowed ${
               mode === 'register'
-                ? 'bg-pink-500 text-white shadow'
+                ? 'bg-pink-500 text-white shadow-xs'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -151,7 +153,7 @@ export const AuthPage: React.FC<Props> = ({ onAuthed }) => {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="3-32位字母/数字/下划线"
-                className="w-full rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-300 dark:border-slate-800 pl-10 pr-4 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-pink-400"
+                className="w-full h-10 sm:h-9 rounded-lg bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 pl-10 pr-4 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20 transition"
               />
             </div>
           </div>
@@ -164,24 +166,20 @@ export const AuthPage: React.FC<Props> = ({ onAuthed }) => {
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="聊天与弹幕中显示的昵称"
-                className="w-full rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-300 dark:border-slate-800 px-4 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-pink-400"
+                className="w-full h-10 sm:h-9 rounded-lg bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 px-3.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20 transition"
               />
             </div>
           )}
 
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">密码</label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="至少 6 位密码"
-                className="w-full rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-300 dark:border-slate-800 pl-10 pr-4 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-pink-400"
-              />
-            </div>
+            <PasswordInput
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="至少 6 位密码"
+              leftIcon={<Lock className="w-4 h-4" />}
+            />
           </div>
 
           {status.requireCaptcha && (
@@ -210,7 +208,7 @@ export const AuthPage: React.FC<Props> = ({ onAuthed }) => {
                     value={captchaAnswer}
                     onChange={(e) => setCaptchaAnswer(e.target.value)}
                     placeholder="输入计算结果"
-                    className="w-full rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-300 dark:border-slate-800 pl-9 pr-3 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-pink-400"
+                    className="w-full h-10 sm:h-9 rounded-lg bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 pl-9 pr-3 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20 transition"
                   />
                 </div>
                 {captchaSvg ? (
@@ -218,14 +216,14 @@ export const AuthPage: React.FC<Props> = ({ onAuthed }) => {
                     type="button"
                     onClick={() => void loadCaptcha()}
                     title="点击刷新验证码"
-                    className="shrink-0 w-[124px] h-[42px] rounded-xl border border-pink-200 dark:border-slate-700 overflow-hidden bg-pink-50 hover:opacity-90 transition cursor-pointer [&>svg]:w-full [&>svg]:h-full"
+                    className="shrink-0 w-[124px] h-10 sm:h-9 rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden bg-pink-50 hover:opacity-90 transition cursor-pointer [&>svg]:w-full [&>svg]:h-full"
                     dangerouslySetInnerHTML={{ __html: captchaSvg }}
                   />
                 ) : (
                   <button
                     type="button"
                     onClick={() => void loadCaptcha()}
-                    className="shrink-0 w-[124px] h-[42px] rounded-xl border border-pink-200 dark:border-slate-700 bg-pink-50 dark:bg-slate-800 text-[11px] text-pink-600 dark:text-pink-300 hover:opacity-90 transition cursor-pointer"
+                    className="shrink-0 w-[124px] h-10 sm:h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-pink-50 dark:bg-slate-800 text-[11px] text-pink-600 dark:text-pink-300 hover:opacity-90 transition cursor-pointer"
                   >
                     {captchaLoading ? '加载中...' : '点击加载验证码'}
                   </button>
@@ -235,7 +233,7 @@ export const AuthPage: React.FC<Props> = ({ onAuthed }) => {
           )}
 
           {error && (
-            <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300">
+            <div className="flex items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -244,7 +242,7 @@ export const AuthPage: React.FC<Props> = ({ onAuthed }) => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-xl bg-gradient-to-r from-pink-500 to-rose-400 hover:from-pink-400 hover:to-rose-400 py-2.5 text-sm font-semibold text-white shadow-lg shadow-pink-500/25 transition disabled:opacity-50"
+            className="w-full h-10 rounded-lg bg-pink-500 hover:bg-pink-600 dark:hover:bg-pink-400 text-sm font-medium text-white shadow-xs active:scale-[0.98] transition disabled:opacity-50"
           >
             {loading ? '处理中...' : mode === 'login' ? '进入放映厅' : '注册并登录'}
           </button>

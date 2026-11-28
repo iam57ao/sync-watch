@@ -46,11 +46,11 @@ export async function openlistRoutes(app: FastifyInstance) {
     const secret = (body.secret || '').trim();
     const rootPath = normalizeOpenListPath(body.rootPath || '/');
 
-    if (!label) return reply.code(400).send({ error: 'Label is required' });
-    if (!body.baseUrl) return reply.code(400).send({ error: 'OpenList URL is required' });
-    if (!secret) return reply.code(400).send({ error: 'Password or Token is required' });
+    if (!label) return reply.code(400).send({ error: '请填写备注名称' });
+    if (!body.baseUrl) return reply.code(400).send({ error: '请填写 OpenList 服务地址' });
+    if (!secret) return reply.code(400).send({ error: '请填写密码或 Token' });
     if (authType === 'password' && !username) {
-      return reply.code(400).send({ error: 'Username is required for password auth' });
+      return reply.code(400).send({ error: '账号密码认证需要填写用户名' });
     }
 
     let baseUrl: string;
@@ -75,7 +75,7 @@ export async function openlistRoutes(app: FastifyInstance) {
   app.patch('/api/openlist/accounts/:id', { preHandler: requireAuth }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const existing = openlistRepo.findByIdForUser(id, req.user!.id);
-    if (!existing) return reply.code(404).send({ error: 'OpenList account not found' });
+    if (!existing) return reply.code(404).send({ error: 'OpenList 绑定账号不存在' });
 
     const body = (req.body || {}) as {
       label?: string;
@@ -87,12 +87,12 @@ export async function openlistRoutes(app: FastifyInstance) {
     };
 
     const label = body.label !== undefined ? body.label.trim() : existing.label;
-    if (!label) return reply.code(400).send({ error: 'Label is required' });
+    if (!label) return reply.code(400).send({ error: '请填写备注名称' });
 
     const authType = body.authType ?? existing.auth_type;
     const username = body.username !== undefined ? body.username.trim() : existing.username || '';
     if (authType === 'password' && !username) {
-      return reply.code(400).send({ error: 'Username is required for password auth' });
+      return reply.code(400).send({ error: '账号密码认证需要填写用户名' });
     }
 
     const rootPath = body.rootPath !== undefined ? normalizeOpenListPath(body.rootPath) : existing.root_path;
@@ -122,7 +122,7 @@ export async function openlistRoutes(app: FastifyInstance) {
   app.delete('/api/openlist/accounts/:id', { preHandler: requireAuth }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const deleted = openlistRepo.deleteForUser(id, req.user!.id);
-    if (!deleted) return reply.code(404).send({ error: 'OpenList account not found' });
+    if (!deleted) return reply.code(404).send({ error: 'OpenList 绑定账号不存在' });
     invalidateAccountCache(id);
     return { ok: true };
   });
@@ -130,7 +130,7 @@ export async function openlistRoutes(app: FastifyInstance) {
   app.post('/api/openlist/accounts/:id/test', { preHandler: requireAuth }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const account = openlistRepo.findByIdForUser(id, req.user!.id);
-    if (!account) return reply.code(404).send({ error: 'OpenList account not found' });
+    if (!account) return reply.code(404).send({ error: 'OpenList 绑定账号不存在' });
 
     try {
       return await testOpenListAccount(account);
@@ -142,7 +142,7 @@ export async function openlistRoutes(app: FastifyInstance) {
   app.post('/api/openlist/accounts/:id/list', { preHandler: requireAuth }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const account = openlistRepo.findByIdForUser(id, req.user!.id);
-    if (!account) return reply.code(404).send({ error: 'OpenList account not found' });
+    if (!account) return reply.code(404).send({ error: 'OpenList 绑定账号不存在' });
 
     const body = (req.body || {}) as {
       path?: string;
@@ -175,14 +175,14 @@ export async function openlistRoutes(app: FastifyInstance) {
   app.post('/api/openlist/accounts/:id/collect', { preHandler: requireAuth }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const account = openlistRepo.findByIdForUser(id, req.user!.id);
-    if (!account) return reply.code(404).send({ error: 'OpenList account not found' });
+    if (!account) return reply.code(404).send({ error: 'OpenList 绑定账号不存在' });
 
     const body = (req.body || {}) as { paths?: unknown; password?: string };
     const paths = Array.isArray(body.paths)
       ? body.paths.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
       : [];
     if (paths.length === 0) {
-      return reply.code(400).send({ error: 'Please select at least one folder path' });
+      return reply.code(400).send({ error: '请至少选择一个文件夹路径' });
     }
 
     try {

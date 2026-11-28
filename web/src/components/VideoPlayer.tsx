@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import ASS from 'assjs';
 import { Play, Minimize, Send, AlertTriangle, Loader2 } from 'lucide-react';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { usePlaybackSync } from '../hooks/usePlaybackSync';
@@ -8,6 +7,7 @@ import { shiftAssTimestamps, shiftVttTimestamps } from '../lib/subtitleShift';
 import { DanmakuOverlay } from './DanmakuOverlay';
 import { PlayerControls } from './PlayerControls';
 import { ToggleSwitch } from './ToggleSwitch';
+import { DANMAKU_COLORS, DanmakuStyleControls } from './ui/DanmakuStyleControls';
 import type { ChatMessage, DanmakuSettings, PlayInfo, PlaybackState } from '../types';
 
 interface Props {
@@ -68,7 +68,7 @@ export const VideoPlayer: React.FC<Props> = ({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const assContainerRef = useRef<HTMLDivElement | null>(null);
-  const assInstanceRef = useRef<ASS | null>(null);
+  const assInstanceRef = useRef<{ destroy(): void } | null>(null);
   const engineRef = useRef<MediaEngine | null>(null);
 
   const isDraggingSeekRef = useRef(false);
@@ -76,6 +76,8 @@ export const VideoPlayer: React.FC<Props> = ({
   const hideTimerRef = useRef<number | null>(null);
 
   const [isPlayingLocal, setIsPlayingLocal] = useState(false);
+  const isPlayingLocalRef = useRef(false);
+  isPlayingLocalRef.current = isPlayingLocal;
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.9);
@@ -95,7 +97,7 @@ export const VideoPlayer: React.FC<Props> = ({
   remuxOffsetRef.current = remuxOffset;
 
   const [dmText, setDmText] = useState('');
-  const [dmColor, setDmColor] = useState('#ffffff');
+  const [dmColor, setDmColor] = useState(DANMAKU_COLORS[0]);
   const [dmMode, setDmMode] = useState<'scroll' | 'top' | 'bottom'>('scroll');
   const [danmakuSettings, setDanmakuSettings] = useState<DanmakuSettings>({
     enabled: true,
@@ -125,7 +127,7 @@ export const VideoPlayer: React.FC<Props> = ({
     [playKey, isRemuxMode]
   );
 
-  const { playbackRef, computeTargetTime, resetCatchUp } = usePlaybackSync({
+  const { playbackRef, computeTargetTime, resetCatchUp, seekVideoToMovieTime } = usePlaybackSync({
     videoRef,
     playInfo,
     playback,
@@ -248,7 +250,7 @@ export const VideoPlayer: React.FC<Props> = ({
         if (!r.ok) throw new Error('字幕加载失败');
         return r.text();
       })
-      .then((text) => {
+      .then(async (text) => {
         if (cancelled) return;
         const shiftedText =
           activeOffset > 0
@@ -258,6 +260,8 @@ export const VideoPlayer: React.FC<Props> = ({
             : text;
 
         if (track.format === 'ass' && container) {
+          const { default: ASS } = await import('assjs');
+          if (cancelled) return;
           assInstanceRef.current = new ASS(shiftedText, video, {
             container,
             resampling: 'video_height',
@@ -288,7 +292,7 @@ export const VideoPlayer: React.FC<Props> = ({
     setControlsVisible(true);
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = window.setTimeout(() => {
-      if (isPlayingLocal) setControlsVisible(false);
+      if (isPlayingLocalRef.current) setControlsVisible(false);
     }, 3500);
   };
 
@@ -354,6 +358,116 @@ export const VideoPlayer: React.FC<Props> = ({
     setDmText('');
   };
 
+  const shortcutCtxRef = useRef({
+    canControl,
+    hasPlayInfo: Boolean(playInfo),
+    duration,
+    volume,
+    muted,
+    togglePlayPause,
+    toggleMute,
+    toggleFullscreen,
+    handleVolumeChange,
+    onSeek,
+    seekVideoToMovieTime,
+    bumpControls,
+  });
+  shortcutCtxRef.current = {
+    canControl,
+    hasPlayInfo: Boolean(playInfo),
+    duration,
+    volume,
+    muted,
+    togglePlayPause,
+    toggleMute,
+    toggleFullscreen,
+    handleVolumeChange,
+    onSeek,
+    seekVideoToMovieTime,
+    bumpControls,
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const ctx = shortcutCtxRef.current;
+      const video = videoRef.current;
+      if (!ctx.hasPlayInfo || !video) return;
+
+      const seekRelative = (delta: number) => {
+        if (!ctx.canControl) return;
+        const maxDur = ctx.duration > 0 ? ctx.duration : 1e9;
+        const movieNow = remuxOffsetRef.current + video.currentTime;
+        const nextVal = Math.max(0, Math.min(maxDur, movieNow + delta));
+        ctx.seekVideoToMovieTime(video, nextVal);
+        setCurrentTime(nextVal);
+        ctx.onSeek(nextVal);
+        ctx.bumpControls();
+      };
+
+      switch (e.key) {
+        case ' ':
+        case 'k':
+        case 'K':
+          if (ctx.canControl) {
+            e.preventDefault();
+            ctx.togglePlayPause();
+            ctx.bumpControls();
+          }
+          break;
+        case 'ArrowLeft':
+          if (ctx.canControl) {
+            e.preventDefault();
+            seekRelative(-5);
+          }
+          break;
+        case 'ArrowRight':
+          if (ctx.canControl) {
+            e.preventDefault();
+            seekRelative(5);
+          }
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          ctx.handleVolumeChange(Math.min(1, Math.round((ctx.muted ? 0 : ctx.volume) * 20 + 2) / 20));
+          ctx.bumpControls();
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          ctx.handleVolumeChange(Math.max(0, Math.round((ctx.muted ? 0 : ctx.volume) * 20 - 2) / 20));
+          ctx.bumpControls();
+          break;
+        case 'm':
+        case 'M':
+          e.preventDefault();
+          ctx.toggleMute();
+          ctx.bumpControls();
+          break;
+        case 'f':
+        case 'F':
+          e.preventDefault();
+          ctx.toggleFullscreen();
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div className="flex flex-col gap-2.5 sm:gap-3">
       <div
@@ -363,7 +477,7 @@ export const VideoPlayer: React.FC<Props> = ({
         className={
           isWebFullscreen
             ? 'fixed inset-0 z-[100] w-screen h-[100dvh] bg-black overflow-hidden flex items-center justify-center'
-            : 'relative w-full aspect-video bg-black rounded-xl sm:rounded-2xl overflow-hidden border border-slate-300 dark:border-slate-800 shadow-xl sm:shadow-2xl group'
+            : 'relative w-full aspect-video bg-black rounded-xl sm:rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-lg sm:shadow-xl group'
         }
       >
         <video
@@ -425,8 +539,9 @@ export const VideoPlayer: React.FC<Props> = ({
 
         {isWebFullscreen && (
           <button
+            type="button"
             onClick={() => setIsWebFullscreen(false)}
-            className="absolute top-3 left-3 z-40 rounded-full bg-black/60 border border-white/20 px-3 py-1.5 text-xs text-white backdrop-blur flex items-center gap-1.5"
+            className="absolute top-3 left-3 z-40 h-8 rounded-lg bg-black/60 hover:bg-black/75 border border-white/20 px-3 text-xs font-medium text-white backdrop-blur inline-flex items-center gap-1.5 transition"
           >
             <Minimize className="w-3.5 h-3.5" />
             退出全屏
@@ -456,15 +571,17 @@ export const VideoPlayer: React.FC<Props> = ({
             <p className="text-xs sm:text-sm text-red-300 max-w-md">{mediaError || playerErr}</p>
             <div className="flex gap-2 mt-4">
               <button
+                type="button"
                 onClick={onResync}
-                className="rounded-xl bg-slate-800 hover:bg-slate-700 px-3.5 py-1.5 text-xs text-white"
+                className="h-8 inline-flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 px-3.5 text-xs font-medium text-white transition"
               >
                 重试加载
               </button>
               {!forceRemux && (
                 <button
+                  type="button"
                   onClick={onToggleForceRemux}
-                  className="rounded-xl bg-pink-500 hover:bg-pink-400 px-3.5 py-1.5 text-xs text-white"
+                  className="h-8 inline-flex items-center justify-center rounded-lg bg-pink-500 hover:bg-pink-600 dark:hover:bg-pink-400 px-3.5 text-xs font-medium text-white shadow-xs transition"
                 >
                   启用 FFmpeg 兼容转码
                 </button>
@@ -476,26 +593,17 @@ export const VideoPlayer: React.FC<Props> = ({
         {autoplayBlocked && playInfo && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
             <button
+              type="button"
               onClick={() => {
                 setAutoplayBlocked(false);
                 const video = videoRef.current;
                 if (video) {
                   const target = computeTargetTime(playbackRef.current);
-                  if (isRemuxMode) {
-                    const offset = remuxOffsetRef.current;
-                    const localDur = Number.isFinite(video.duration) ? video.duration : 0;
-                    if (target >= offset - 0.5 && localDur > 0 && target <= offset + Math.max(0, localDur - 1)) {
-                      video.currentTime = Math.max(0, target - offset);
-                    } else {
-                      requestRemuxSeek(target);
-                    }
-                  } else {
-                    video.currentTime = target;
-                  }
+                  seekVideoToMovieTime(video, target);
                   video.play().catch(() => {});
                 }
               }}
-              className="flex items-center gap-2 rounded-2xl bg-pink-500 hover:bg-pink-400 px-5 py-3 text-sm font-semibold text-white shadow-xl"
+              className="flex items-center gap-2 rounded-xl bg-pink-500 hover:bg-pink-600 dark:hover:bg-pink-400 px-5 py-3 text-sm font-semibold text-white shadow-xl active:scale-[0.98] transition"
             >
               <Play className="w-5 h-5 fill-current" />
               点击加入同步播放
@@ -533,16 +641,8 @@ export const VideoPlayer: React.FC<Props> = ({
             isDraggingSeekRef.current = false;
             if (canControl) {
               const video = videoRef.current;
-              if (isRemuxMode) {
-                const offset = remuxOffsetRef.current;
-                const localDur = video && Number.isFinite(video.duration) ? video.duration : 0;
-                if (video && val >= offset - 0.5 && localDur > 0 && val <= offset + Math.max(0, localDur - 1)) {
-                  video.currentTime = Math.max(0, val - offset);
-                } else {
-                  requestRemuxSeek(val);
-                }
-              } else if (video) {
-                video.currentTime = val;
+              if (video) {
+                seekVideoToMovieTime(video, val);
               }
               onSeek(val);
             }
@@ -569,17 +669,18 @@ export const VideoPlayer: React.FC<Props> = ({
       {/* Quick Danmaku Bar */}
       <form
         onSubmit={handleQuickDanmaku}
-        className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 px-3 sm:px-3.5 py-2.5 shadow-xs"
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 px-3 sm:px-3.5 py-2.5 shadow-xs"
       >
         <div
           onClick={() => setDanmakuSettings((d) => ({ ...d, enabled: !d.enabled }))}
+          title="控制播放器画面上是否显示弹幕"
           className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium cursor-pointer select-none transition ${
             danmakuSettings.enabled
               ? 'border-pink-400/50 bg-pink-500/12 text-pink-700 dark:text-pink-200'
               : 'border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
           }`}
         >
-          <span>弹幕</span>
+          <span>显示弹幕</span>
           <ToggleSwitch
             checked={danmakuSettings.enabled}
             onChange={(val) => setDanmakuSettings((d) => ({ ...d, enabled: val }))}
@@ -588,31 +689,12 @@ export const VideoPlayer: React.FC<Props> = ({
           />
         </div>
 
-        <select
-          value={dmMode}
-          onChange={(e) => setDmMode(e.target.value as 'scroll' | 'top' | 'bottom')}
-          className="rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 px-2 py-1 text-xs text-slate-700 dark:text-slate-300"
-        >
-          <option value="scroll">滚动</option>
-          <option value="top">顶部</option>
-          <option value="bottom">底部</option>
-        </select>
-
-        <div className="flex items-center gap-1">
-          {['#ffffff', '#f472b6', '#38bdf8', '#fb7185', '#facc15', '#4ade80'].map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setDmColor(c)}
-              className={`w-4 h-4 rounded-full border transition ${
-                dmColor === c
-                  ? 'border-slate-900 dark:border-white scale-115 ring-2 ring-pink-400/50'
-                  : 'border-slate-300 dark:border-slate-700 opacity-75 hover:opacity-100'
-              }`}
-              style={{ backgroundColor: c }}
-            />
-          ))}
-        </div>
+        <DanmakuStyleControls
+          mode={dmMode}
+          color={dmColor}
+          onModeChange={setDmMode}
+          onColorChange={setDmColor}
+        />
 
         <input
           type="text"
@@ -620,13 +702,13 @@ export const VideoPlayer: React.FC<Props> = ({
           value={dmText}
           onChange={(e) => setDmText(e.target.value)}
           placeholder={isMutedInRoom ? '你已被禁言，无法发送弹幕' : '发一条实时吐槽弹幕...'}
-          className="flex-1 min-w-[150px] rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 px-3 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-pink-400 disabled:opacity-50"
+          className="flex-1 min-w-[150px] h-9 sm:h-8 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 text-base sm:text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20 disabled:opacity-50 transition"
         />
 
         <button
           type="submit"
           disabled={isMutedInRoom || !dmText.trim()}
-          className="flex items-center gap-1.5 rounded-xl bg-pink-500 hover:bg-pink-400 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-40 transition shadow-xs"
+          className="h-9 sm:h-8 inline-flex items-center gap-1.5 rounded-lg bg-pink-500 hover:bg-pink-600 dark:hover:bg-pink-400 px-3.5 text-xs font-medium text-white shadow-xs active:scale-[0.98] disabled:opacity-40 transition"
         >
           <Send className="w-3.5 h-3.5" />
           发射

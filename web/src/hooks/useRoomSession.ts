@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { apiFetch, getToken } from '../api';
+import { formatMediaTime } from '../lib/formatTime';
 import { useClockSync } from './useClockSync';
 import type { ChatMessage, OnlineMember, PlaybackState, PlaylistItem } from '../types';
 
@@ -14,19 +15,13 @@ export interface RoomDetail {
   currentItemId: number | null;
 }
 
-function formatSyncTime(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  return h > 0
-    ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
-    : `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-}
-
-export function useRoomSession(roomId: string, initialPassword: string | undefined, onLeave: () => void) {
+export function useRoomSession(roomId: string, initialPassword: string | undefined, onLeave: (notice?: string) => void) {
   const socketRef = useRef<Socket | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const onLeaveRef = useRef(onLeave);
+  onLeaveRef.current = onLeave;
+  const initialPasswordRef = useRef(initialPassword);
+  initialPasswordRef.current = initialPassword;
 
   const [room, setRoom] = useState<RoomDetail | null>(null);
   const [roomAccessToken, setRoomAccessToken] = useState<string>('');
@@ -46,7 +41,7 @@ export function useRoomSession(roomId: string, initialPassword: string | undefin
   const [isSyncing, setIsSyncing] = useState(false);
   const [toast, setToast] = useState('');
 
-  const { clockOffsetMs, rttMs, applySample, pingOnce, runBurstCalibration } = useClockSync();
+  const { clockOffsetMs, rttMs, applySample, pingOnce, runBurstCalibration, clearBurstTimers } = useClockSync();
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -82,7 +77,7 @@ export function useRoomSession(roomId: string, initialPassword: string | undefin
           roomAccessToken?: string;
         }>(`/api/rooms/${roomId}/join`, {
           method: 'POST',
-          body: JSON.stringify({ password: initialPassword }),
+          body: JSON.stringify({ password: initialPasswordRef.current }),
         });
 
         if (!active) return;
@@ -102,7 +97,7 @@ export function useRoomSession(roomId: string, initialPassword: string | undefin
           runBurstCalibration(socket, () => active);
           socket.emit(
             'room:join',
-            { roomId, password: initialPassword },
+            { roomId, password: initialPasswordRef.current },
             (joinAck: {
               ok: boolean;
               error?: string;
@@ -111,8 +106,7 @@ export function useRoomSession(roomId: string, initialPassword: string | undefin
               chatHistory?: ChatMessage[];
             }) => {
               if (!joinAck.ok) {
-                showToast(joinAck.error || '加入房间失败');
-                onLeave();
+                onLeaveRef.current(joinAck.error || '加入房间失败');
                 return;
               }
               if (joinAck.playback) setPlayback(joinAck.playback);
@@ -142,21 +136,20 @@ export function useRoomSession(roomId: string, initialPassword: string | undefin
         });
 
         socket.on('room:kicked', (data: { reason?: string }) => {
-          alert(data.reason || '你已被移出房间');
-          onLeave();
+          onLeaveRef.current(data.reason || '你已被移出房间');
         });
 
         socket.on('room:deleted', () => {
-          alert('房间已被房主或管理员解散');
-          onLeave();
+          onLeaveRef.current('房间已被房主或管理员解散');
         });
 
         socket.on('room:error', (data: { error?: string }) => {
           if (data.error) showToast(data.error);
         });
       } catch (err) {
-        alert((err as Error).message);
-        onLeave();
+        if (active) {
+          onLeaveRef.current((err as Error).message || '进入房间失败');
+        }
       }
     };
 
@@ -164,11 +157,12 @@ export function useRoomSession(roomId: string, initialPassword: string | undefin
 
     return () => {
       active = false;
+      clearBurstTimers();
       if (pingInterval) window.clearInterval(pingInterval);
       socketRef.current?.disconnect();
       socketRef.current = null;
     };
-  }, [roomId]);
+  }, [roomId, clearBurstTimers, pingOnce, runBurstCalibration, showToast]);
 
   const handleResync = useCallback(() => {
     const socket = socketRef.current;
@@ -219,8 +213,8 @@ export function useRoomSession(roomId: string, initialPassword: string | undefin
 
       showToast(
         res.playback.isPlaying
-          ? `已同步至服务器进度 ${formatSyncTime(targetTime)}`
-          : `已同步（当前暂停于 ${formatSyncTime(targetTime)}）`
+          ? `已同步至服务器进度 ${formatMediaTime(targetTime)}`
+          : `已同步（当前暂停于 ${formatMediaTime(targetTime)}）`
       );
     });
   }, [applySample, clockOffsetMs, showToast]);

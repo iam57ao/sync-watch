@@ -2,6 +2,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -13,20 +17,26 @@
     background: rgba(15, 23, 42, 0.4);
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(100, 116, 139, 0.35);
+    background: rgba(236, 72, 153, 0.25);
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(100, 116, 139, 0.55);
+    background: rgba(236, 72, 153, 0.5);
   }
 }
 
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom);
-}
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 
-.pt-safe {
-  padding-top: env(safe-area-inset-top);
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .pb-safe-3 {
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* Custom subtitle styling for HTML5 track */
@@ -43,4 +53,13 @@ video::cue {
   position: absolute !important;
   inset: 0 !important;
   overflow: hidden !important;
+}
+
+@keyframes danmaku-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(-1 * var(--dm-w, 100vw) - 100%));
+  }
 }

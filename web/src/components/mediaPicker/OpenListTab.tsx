@@ -182,7 +182,7 @@ export const OpenListTab: React.FC<Props> = ({
         <select
           value={selectedAccountId || ''}
           onChange={(e) => setSelectedAccountId(Number(e.target.value))}
-          className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-white max-w-full"
+          className="h-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 text-xs text-slate-900 dark:text-white max-w-full shadow-2xs focus:outline-none focus:border-pink-400"
         >
           {accounts.map((a) => (
             <option key={a.id} value={a.id}>
@@ -191,17 +191,20 @@ export const OpenListTab: React.FC<Props> = ({
           ))}
         </select>
         <button
+          type="button"
           onClick={() => selectedAccountId && void loadDir(selectedAccountId, parentDir(olPath))}
           disabled={olPath === '/' || olLoading}
-          className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 disabled:opacity-40"
+          className="h-8 inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-2xs transition disabled:opacity-40"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           上级
         </button>
         <button
+          type="button"
           onClick={() => selectedAccountId && void loadDir(selectedAccountId, olPath, true)}
           disabled={olLoading}
-          className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200"
+          title="刷新当前目录"
+          className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 shadow-2xs transition disabled:opacity-40"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${olLoading ? 'animate-spin' : ''}`} />
         </button>
@@ -233,7 +236,7 @@ export const OpenListTab: React.FC<Props> = ({
                   setOlSelected(new Set(videoEntries.map((v) => v.name)));
                 }
               }}
-              className="text-xs text-cyan-600 dark:text-cyan-400 hover:underline"
+              className="text-xs text-pink-600 dark:text-pink-400 hover:underline"
             >
               {olSelected.size === videoEntries.length ? '取消全选视频' : '全选本目录视频'}
             </button>
@@ -288,7 +291,7 @@ export const OpenListTab: React.FC<Props> = ({
                     <Folder className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
                   </>
                 ) : checked ? (
-                  <CheckSquare className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                  <CheckSquare className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
                 ) : (
                   <Square className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
                 )}
@@ -314,9 +317,10 @@ export const OpenListTab: React.FC<Props> = ({
           <span>通过服务端代理中转视频流（防跨域/防盗链）</span>
         </div>
         <button
+          type="button"
           onClick={handleSubmit}
           disabled={(olSelected.size === 0 && olSelectedDirs.size === 0) || submitting}
-          className="flex items-center gap-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 px-4 py-2 text-xs font-medium text-white disabled:opacity-40 ml-auto"
+          className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-pink-500 hover:bg-pink-600 dark:hover:bg-pink-400 px-4 text-xs font-medium text-white shadow-xs active:scale-[0.98] disabled:opacity-40 ml-auto transition"
         >
           <Plus className="w-4 h-4" />
           {submitting ? (olSelectedDirs.size > 0 ? '扫描导入中...' : '导入中...') : `加入列表 (${olSelected.size + olSelectedDirs.size})`}

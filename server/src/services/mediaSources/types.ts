@@ -1,5 +1,7 @@
+import path from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { NewPlaylistItemInput } from '../../repositories/playlistRepo.js';
+import { srtToVtt } from '../ffmpeg.js';
 import type { PlaylistItemRow, SafeUser } from '../../types.js';
 
 export interface ItemMeta {
@@ -68,4 +70,16 @@ export function extractCustomHeaders(meta: ItemMeta): Record<string, string> {
   if (meta.referer) headers['Referer'] = meta.referer;
   if (meta.userAgent) headers['User-Agent'] = meta.userAgent;
   return headers;
+}
+
+export function formatSubtitleResponse(filenameOrUrl: string, text: string): { content: string; contentType: string } {
+  const clean = filenameOrUrl.split('?')[0].toLowerCase();
+  const ext = path.posix.extname(clean);
+  if (ext === '.srt') {
+    return { content: srtToVtt(text), contentType: 'text/vtt; charset=utf-8' };
+  }
+  return {
+    content: text,
+    contentType: ext === '.vtt' ? 'text/vtt; charset=utf-8' : 'text/plain; charset=utf-8',
+  };
 }

@@ -57,7 +57,6 @@ export async function proxyMediaStream(
   const abortController = new AbortController();
   const onClientAbort = () => abortController.abort();
   req.raw.on('close', onClientAbort);
-  let streamHandedOff = false;
 
   try {
     const upstream = await fetch(targetUrl, {
@@ -119,7 +118,6 @@ export async function proxyMediaStream(
       abortController.abort();
     });
 
-    streamHandedOff = true;
     return reply.send(nodeStream);
   } catch (err) {
     if (abortController.signal.aborted) {
@@ -128,8 +126,5 @@ export async function proxyMediaStream(
     throw err;
   } finally {
     req.raw.off('close', onClientAbort);
-    if (!streamHandedOff && abortController.signal.aborted) {
-      // Upstream already aborted before response handoff
-    }
   }
 }

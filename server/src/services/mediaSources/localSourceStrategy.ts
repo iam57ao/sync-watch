@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { srtToVtt } from '../ffmpeg.js';
 import { findLocalSubtitles, isVideoFilename, resolveSafeMediaPath } from '../localMedia.js';
 import {
+  formatSubtitleResponse,
   SourceValidationError,
   type MediaSourceStrategy,
   type RawPlaylistItemInput,
@@ -80,12 +80,27 @@ export const localSourceStrategy: MediaSourceStrategy = {
     const range = req.headers.range;
 
     if (range) {
-      const match = /bytes=(\d*)-(\d*)/.exec(range);
-      if (!match) {
+      if (stat.size === 0) {
+        return reply.code(416).header('Content-Range', 'bytes */0').send();
+      }
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (!match || (!match[1] && !match[2])) {
         return reply.code(416).header('Content-Range', `bytes */${stat.size}`).send();
       }
-      const start = match[1] ? parseInt(match[1], 10) : 0;
-      const end = match[2] ? Math.min(parseInt(match[2], 10), stat.size - 1) : stat.size - 1;
+      let start: number;
+      let end: number;
+      if (!match[1]) {
+        // Suffix byte range per RFC 9110: bytes=-N
+        const suffixLen = parseInt(match[2], 10);
+        if (suffixLen <= 0) {
+          return reply.code(416).header('Content-Range', `bytes */${stat.size}`).send();
+        }
+        start = Math.max(0, stat.size - suffixLen);
+        end = stat.size - 1;
+      } else {
+        start = parseInt(match[1], 10);
+        end = match[2] ? Math.min(parseInt(match[2], 10), stat.size - 1) : stat.size - 1;
+      }
       if (start > end || start >= stat.size) {
         return reply.code(416).header('Content-Range', `bytes */${stat.size}`).send();
       }
@@ -110,14 +125,7 @@ export const localSourceStrategy: MediaSourceStrategy = {
     if (!decodedSubId.startsWith('local:')) return null;
     const rel = Buffer.from(decodedSubId.slice(6), 'base64url').toString('utf8');
     const { absPath } = resolveSafeMediaPath(rel);
-    const ext = path.extname(absPath).toLowerCase();
     const text = fs.readFileSync(absPath, 'utf-8');
-    if (ext === '.srt') {
-      return { content: srtToVtt(text), contentType: 'text/vtt; charset=utf-8' };
-    }
-    if (ext === '.vtt') {
-      return { content: text, contentType: 'text/vtt; charset=utf-8' };
-    }
-    return { content: text, contentType: 'text/plain; charset=utf-8' };
+    return formatSubtitleResponse(absPath, text);
   },
 };

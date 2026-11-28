@@ -1,9 +1,9 @@
 import path from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { srtToVtt } from '../ffmpeg.js';
 import { proxyMediaStream } from '../streamProxy.js';
 import {
   extractCustomHeaders,
+  formatSubtitleResponse,
   parseItemMeta,
   SourceValidationError,
   type MediaSourceStrategy,
@@ -56,7 +56,7 @@ export const webSourceStrategy: MediaSourceStrategy = {
     return [
       {
         id: 'web',
-        label: 'External Subtitle',
+        label: '外挂字幕',
         format: isAss ? 'ass' : 'vtt',
         url: `/api/media/subtitle/${item.id}/web?st=${encodeURIComponent(streamToken)}`,
       },
@@ -81,13 +81,6 @@ export const webSourceStrategy: MediaSourceStrategy = {
       throw new Error(`Failed to fetch external subtitle: HTTP ${res.status}`);
     }
     const text = await res.text();
-    const cleanUrl = meta.subtitleUrl.split('?')[0].toLowerCase();
-    if (cleanUrl.endsWith('.srt')) {
-      return { content: srtToVtt(text), contentType: 'text/vtt; charset=utf-8' };
-    }
-    return {
-      content: text,
-      contentType: cleanUrl.endsWith('.vtt') ? 'text/vtt; charset=utf-8' : 'text/plain; charset=utf-8',
-    };
+    return formatSubtitleResponse(meta.subtitleUrl, text);
   },
 };

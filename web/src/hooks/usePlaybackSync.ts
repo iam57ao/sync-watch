@@ -48,6 +48,12 @@ export function usePlaybackSync({
   isRemuxModeRef.current = isRemuxMode;
   const onRequestRemuxSeekRef = useRef(onRequestRemuxSeek);
   onRequestRemuxSeekRef.current = onRequestRemuxSeek;
+  const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
+  onAutoplayBlockedRef.current = onAutoplayBlocked;
+  const onTimeAlignedRef = useRef(onTimeAligned);
+  onTimeAlignedRef.current = onTimeAligned;
+  const onSyncDeltaRef = useRef(onSyncDelta);
+  onSyncDeltaRef.current = onSyncDelta;
 
   const isCatchingUpRef = useRef(false);
   const lastHardSeekAtRef = useRef(0);
@@ -111,7 +117,7 @@ export function usePlaybackSync({
     isCatchingUpRef.current = false;
     if (playback.isPlaying) {
       if (video.paused && !isAtMediaEnd(video, target)) {
-        video.play().catch(onAutoplayBlocked);
+        video.play().catch(() => onAutoplayBlockedRef.current());
       }
       video.playbackRate = playback.playbackRate || 1;
     } else {
@@ -128,7 +134,6 @@ export function usePlaybackSync({
     computeTargetTime,
     isAtMediaEnd,
     seekVideoToMovieTime,
-    onAutoplayBlocked,
     videoRef,
   ]);
 
@@ -147,7 +152,7 @@ export function usePlaybackSync({
     if (Math.abs(currentMovieTime - target) > 0.15) {
       try {
         if (seekVideoToMovieTime(video, target)) {
-          onTimeAligned(target);
+          onTimeAlignedRef.current(target);
           lastHardSeekAtRef.current = Date.now();
         }
       } catch {
@@ -157,22 +162,19 @@ export function usePlaybackSync({
 
     if (pb.isPlaying) {
       if (video.paused && !isAtMediaEnd(video, target)) {
-        video.play().catch(onAutoplayBlocked);
+        video.play().catch(() => onAutoplayBlockedRef.current());
       }
     } else if (!video.paused) {
       video.pause();
     }
 
     lastReportedDeltaRef.current = 0;
-    onSyncDelta?.(0);
+    onSyncDeltaRef.current?.(0);
   }, [
     manualSyncTick,
     computeTargetTime,
     isAtMediaEnd,
     seekVideoToMovieTime,
-    onAutoplayBlocked,
-    onSyncDelta,
-    onTimeAligned,
     playInfo,
     videoRef,
   ]);
@@ -196,7 +198,7 @@ export function usePlaybackSync({
 
       if (Math.abs(diff - lastReportedDeltaRef.current) >= 0.15) {
         lastReportedDeltaRef.current = diff;
-        onSyncDelta?.(diff);
+        onSyncDeltaRef.current?.(diff);
       }
 
       if (syncModeRef.current === 'manual') {
@@ -217,7 +219,7 @@ export function usePlaybackSync({
       }
 
       if (video.paused && !autoplayBlocked) {
-        video.play().catch(onAutoplayBlocked);
+        video.play().catch(() => onAutoplayBlockedRef.current());
       }
 
       const baseRate = pb.playbackRate || 1;
@@ -248,8 +250,6 @@ export function usePlaybackSync({
     isAtMediaEnd,
     seekVideoToMovieTime,
     isDraggingSeekRef,
-    onAutoplayBlocked,
-    onSyncDelta,
     videoRef,
   ]);
 
@@ -257,5 +257,6 @@ export function usePlaybackSync({
     playbackRef,
     computeTargetTime,
     resetCatchUp,
+    seekVideoToMovieTime,
   };
 }

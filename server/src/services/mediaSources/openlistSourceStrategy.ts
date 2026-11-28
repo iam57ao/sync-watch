@@ -2,12 +2,13 @@ import path from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { openlistRepo as olRepo } from '../../repositories/openlistRepo.js';
 import type { NewPlaylistItemInput as NewItemInput } from '../../repositories/playlistRepo.js';
+import { isSubtitleFilename } from '../localMedia.js';
 import { getOpenListFile, listOpenListDir, onAccountInvalidated, type OpenListItem } from '../openlist.js';
-import { srtToVtt } from '../ffmpeg.js';
 import { proxyMediaStream } from '../streamProxy.js';
 import { TtlCache } from '../../utils/cache.js';
 import {
   extractCustomHeaders,
+  formatSubtitleResponse,
   parseItemMeta,
   SourceValidationError,
   type MediaSourceStrategy,
@@ -82,9 +83,8 @@ export const openlistSourceStrategy: MediaSourceStrategy = {
       });
 
       for (const entry of entries) {
-        if (entry.is_dir) continue;
+        if (entry.is_dir || !isSubtitleFilename(entry.name)) continue;
         const ext = path.posix.extname(entry.name).toLowerCase();
-        if (!['.srt', '.vtt', '.ass', '.ssa'].includes(ext)) continue;
         const stem = path.posix.basename(entry.name, ext).toLowerCase();
         if (stem === videoStem || stem.startsWith(`${videoStem}.`) || stem.startsWith(`${videoStem}_`)) {
           const fullSubPath = parentDir === '/' ? `/${entry.name}` : `${parentDir}/${entry.name}`;
@@ -122,13 +122,6 @@ export const openlistSourceStrategy: MediaSourceStrategy = {
       throw new Error(`Failed to fetch OpenList subtitle: HTTP ${res.status}`);
     }
     const text = await res.text();
-    const ext = path.posix.extname(olPath).toLowerCase();
-    if (ext === '.srt') {
-      return { content: srtToVtt(text), contentType: 'text/vtt; charset=utf-8' };
-    }
-    return {
-      content: text,
-      contentType: ext === '.vtt' ? 'text/vtt; charset=utf-8' : 'text/plain; charset=utf-8',
-    };
+    return formatSubtitleResponse(olPath, text);
   },
 };

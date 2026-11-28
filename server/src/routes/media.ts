@@ -5,7 +5,13 @@ import type { FastifyInstance } from 'fastify';
 import { signStreamToken, verifyProxyToken, verifyStreamToken } from '../db/crypto.js';
 import { requireAuth } from '../middleware/auth.js';
 import { playlistRepo } from '../repositories/playlistRepo.js';
-import { ensureHlsRemux, extractEmbeddedSubtitle, probeMedia } from '../services/ffmpeg.js';
+import {
+  ensureHlsRemux,
+  extractEmbeddedSubtitle,
+  getCachedSubtitlePath,
+  getReusableRemuxDir,
+  probeMedia,
+} from '../services/ffmpeg.js';
 import { getMediaSourceStrategy } from '../services/mediaSources/registry.js';
 import type { SubtitleTrack } from '../services/mediaSources/types.js';
 import { roomManager } from '../services/roomManager.js';
@@ -164,16 +170,19 @@ export async function mediaRoutes(app: FastifyInstance) {
     const item = auth.item;
 
     try {
-      const strategy = getMediaSourceStrategy(item.source_type);
-      const resolved = await strategy.resolveStreamSource(item);
       const cacheKey = makeStableCacheKey(item, forceTranscode, startSec);
-      const groupKey = `${item.id}:${forceTranscode ? 'tx' : 'copy'}`;
-      const outDir = await ensureHlsRemux(cacheKey, resolved.input, {
-        headers: resolved.headers,
-        forceTranscode,
-        startSec,
-        groupKey,
-      });
+      let outDir = getReusableRemuxDir(cacheKey);
+      if (!outDir) {
+        const strategy = getMediaSourceStrategy(item.source_type);
+        const resolved = await strategy.resolveStreamSource(item);
+        const groupKey = `${item.id}:${forceTranscode ? 'tx' : 'copy'}`;
+        outDir = await ensureHlsRemux(cacheKey, resolved.input, {
+          headers: resolved.headers,
+          forceTranscode,
+          startSec,
+          groupKey,
+        });
+      }
 
       const targetPath = path.join(outDir, file);
       if (!fs.existsSync(targetPath)) {
@@ -221,11 +230,17 @@ export async function mediaRoutes(app: FastifyInstance) {
       if (decodedId.startsWith('emb:')) {
         const parts = decodedId.split(':');
         const streamIdx = Number(parts[1]);
+        if (!Number.isInteger(streamIdx) || streamIdx < 0) {
+          return reply.code(400).send({ error: '无效的内封字幕轨道编号' });
+        }
         const fmt = parts[2] === 'ass' ? 'ass' : 'vtt';
-        const strategy = getMediaSourceStrategy(item.source_type);
-        const resolved = await strategy.resolveStreamSource(item);
         const cacheKey = makeStableCacheKey(item, false);
-        const subPath = await extractEmbeddedSubtitle(cacheKey, resolved.input, streamIdx, fmt, resolved.headers);
+        let subPath = getCachedSubtitlePath(cacheKey, streamIdx, fmt);
+        if (!subPath) {
+          const strategy = getMediaSourceStrategy(item.source_type);
+          const resolved = await strategy.resolveStreamSource(item);
+          subPath = await extractEmbeddedSubtitle(cacheKey, resolved.input, streamIdx, fmt, resolved.headers);
+        }
         const content = fs.readFileSync(subPath, 'utf-8');
         return reply
           .header('Content-Type', fmt === 'vtt' ? 'text/vtt; charset=utf-8' : 'text/plain; charset=utf-8')

@@ -8,6 +8,11 @@ export const roomRepo = {
     return db.prepare('SELECT * FROM rooms WHERE id = ?').get(roomId) as RoomRow | undefined;
   },
 
+  listIdsByHost(hostId: number): string[] {
+    const rows = db.prepare('SELECT id FROM rooms WHERE host_id = ?').all(hostId) as Array<{ id: string }>;
+    return rows.map((r) => r.id);
+  },
+
   listAllWithMeta(): RoomSummaryRow[] {
     return db
       .prepare(

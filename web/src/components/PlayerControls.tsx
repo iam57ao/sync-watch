@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Play,
   Pause,
@@ -15,6 +15,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { ToggleSwitch } from './ToggleSwitch';
+import { formatMediaTime } from '../lib/formatTime';
 import type { DanmakuSettings, PlayInfo, PlaybackState } from '../types';
 
 interface Props {
@@ -52,18 +53,6 @@ interface Props {
   onToggleForceRemux: () => void;
   onOpenIosNativeFullscreen: () => void;
   onToggleFullscreen: () => void;
-}
-
-function formatTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '00:00';
-  const s = Math.floor(sec);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-  }
-  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
 }
 
 export const PlayerControls: React.FC<Props> = ({
@@ -104,11 +93,38 @@ export const PlayerControls: React.FC<Props> = ({
 }) => {
   const [showSubMenu, setShowSubMenu] = useState(false);
   const [showDanmakuMenu, setShowDanmakuMenu] = useState(false);
+  const subMenuRef = useRef<HTMLDivElement | null>(null);
+  const danmakuMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showSubMenu && !showDanmakuMenu) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (showSubMenu && subMenuRef.current && !subMenuRef.current.contains(target)) {
+        setShowSubMenu(false);
+      }
+      if (showDanmakuMenu && danmakuMenuRef.current && !danmakuMenuRef.current.contains(target)) {
+        setShowDanmakuMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSubMenu(false);
+        setShowDanmakuMenu(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown as EventListener);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown as EventListener);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showSubMenu, showDanmakuMenu]);
 
   return (
     <div
-      className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 sm:px-4 pb-2.5 sm:pb-3 pt-8 transition-opacity duration-200 ${
-        isWebFullscreen ? 'pb-safe' : ''
+      className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 sm:px-4 pt-8 transition-opacity duration-200 ${
+        isWebFullscreen ? 'pb-safe-3' : 'pb-2.5 sm:pb-3'
       } ${controlsVisible || !isPlayingLocal ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
     >
       <div className="mb-2 flex items-center gap-2">
@@ -130,6 +146,7 @@ export const PlayerControls: React.FC<Props> = ({
       <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-xs text-slate-200">
         <div className="flex items-center gap-1 sm:gap-2">
           <button
+            type="button"
             onClick={onPrev}
             disabled={!canControl || !hasPrev}
             title="上一集"
@@ -138,6 +155,7 @@ export const PlayerControls: React.FC<Props> = ({
             <SkipBack className="w-4 h-4" />
           </button>
           <button
+            type="button"
             onClick={onTogglePlayPause}
             disabled={!canControl || !playInfo}
             title={canControl ? '播放/暂停' : '仅房主可控制播放'}
@@ -146,6 +164,7 @@ export const PlayerControls: React.FC<Props> = ({
             {playback.isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
           </button>
           <button
+            type="button"
             onClick={onNext}
             disabled={!canControl || !hasNext}
             title="下一集"
@@ -155,11 +174,16 @@ export const PlayerControls: React.FC<Props> = ({
           </button>
 
           <span className="font-mono text-[11px] text-slate-300 ml-1">
-            {formatTime(currentTime)} / {formatTime(duration)}
+            {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
           </span>
 
-          <div className="hidden sm:flex items-center gap-1.5 ml-2">
-            <button onClick={onToggleMute} className="p-1 hover:text-white">
+          <div className="flex items-center gap-1.5 ml-1 sm:ml-2">
+            <button
+              type="button"
+              onClick={onToggleMute}
+              title={muted || volume === 0 ? '取消静音' : '静音'}
+              className="p-1 hover:text-white"
+            >
               {muted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
             <input
@@ -169,7 +193,7 @@ export const PlayerControls: React.FC<Props> = ({
               step={0.05}
               value={muted ? 0 : volume}
               onChange={(e) => onVolumeChange(Number(e.target.value))}
-              className="w-16 h-1 accent-pink-400 cursor-pointer"
+              className="hidden sm:block w-16 h-1 accent-pink-400 cursor-pointer"
             />
           </div>
         </div>
@@ -190,16 +214,16 @@ export const PlayerControls: React.FC<Props> = ({
             value={playback.playbackRate}
             disabled={!canControl}
             onChange={(e) => onRateChange(Number(e.target.value))}
-            className="rounded-lg bg-black/50 border border-white/15 px-1.5 py-1 text-[11px] disabled:opacity-50"
+            className="rounded-lg bg-black/50 border border-white/15 px-1.5 py-1 text-[11px] text-slate-100 disabled:opacity-50"
           >
             {[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => (
-              <option key={r} value={r}>
+              <option key={r} value={r} className="bg-slate-900 text-slate-100">
                 {r}x
               </option>
             ))}
           </select>
 
-          <div className="relative">
+          <div ref={subMenuRef} className="relative">
             <button
               type="button"
               onClick={() => {
@@ -207,7 +231,7 @@ export const PlayerControls: React.FC<Props> = ({
                 setShowDanmakuMenu(false);
               }}
               className={`flex items-center gap-1 rounded-lg p-1.5 hover:bg-white/10 ${
-                selectedSubId !== 'off' ? 'text-cyan-300' : ''
+                selectedSubId !== 'off' ? 'text-pink-300' : ''
               }`}
               title="字幕切换"
             >
@@ -217,6 +241,7 @@ export const PlayerControls: React.FC<Props> = ({
               <div className="absolute bottom-10 right-0 w-52 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-2 shadow-xl z-50">
                 <div className="text-[11px] font-medium text-slate-400 px-2 py-1">选择字幕轨道</div>
                 <button
+                  type="button"
                   onClick={() => {
                     onSelectSubtitle('off');
                     setShowSubMenu(false);
@@ -229,6 +254,7 @@ export const PlayerControls: React.FC<Props> = ({
                 </button>
                 {playInfo?.subtitles.map((s) => (
                   <button
+                    type="button"
                     key={s.id}
                     onClick={() => {
                       onSelectSubtitle(s.id);
@@ -248,7 +274,7 @@ export const PlayerControls: React.FC<Props> = ({
             )}
           </div>
 
-          <div className="relative">
+          <div ref={danmakuMenuRef} className="relative">
             <button
               type="button"
               onClick={() => {
@@ -316,12 +342,13 @@ export const PlayerControls: React.FC<Props> = ({
                       { label: '全屏', v: 0.95 },
                     ].map((opt) => (
                       <button
+                        type="button"
                         key={opt.label}
                         onClick={() => onUpdateDanmakuSettings((d) => ({ ...d, areaRatio: opt.v }))}
-                        className={`rounded py-1 text-[11px] ${
+                        className={`rounded-md py-1 text-[11px] font-medium transition ${
                           Math.abs(danmakuSettings.areaRatio - opt.v) < 0.1
                             ? 'bg-pink-500 text-white'
-                            : 'bg-slate-800 text-slate-300'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                         }`}
                       >
                         {opt.label}
@@ -334,6 +361,7 @@ export const PlayerControls: React.FC<Props> = ({
           </div>
 
           <button
+            type="button"
             onClick={onToggleForceRemux}
             title="无声/黑屏时切换 FFmpeg 兼容转码模式"
             className={`flex items-center gap-1 rounded-lg px-2 py-1.5 hover:bg-white/10 text-[11px] ${
@@ -346,6 +374,7 @@ export const PlayerControls: React.FC<Props> = ({
 
           {supportsIosNativeFs && playInfo && (
             <button
+              type="button"
               onClick={onOpenIosNativeFullscreen}
               className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300"
               title="iOS 原生全屏（不带弹幕）"
@@ -355,6 +384,7 @@ export const PlayerControls: React.FC<Props> = ({
           )}
 
           <button
+            type="button"
             onClick={onToggleFullscreen}
             className="p-1.5 rounded-lg hover:bg-white/10"
             title={isFullscreen ? '退出全屏' : '全屏（保留弹幕）'}

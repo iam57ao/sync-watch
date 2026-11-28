@@ -61,19 +61,19 @@ export async function authRoutes(app: FastifyInstance) {
     const displayName = (body.displayName || username).trim();
 
     if (!/^[a-zA-Z0-9_-]{3,32}$/.test(username)) {
-      return reply.code(400).send({ error: 'Username must be 3-32 characters (letters, numbers, _, -)' });
+      return reply.code(400).send({ error: '用户名需为 3-32 位字母、数字、下划线或短横线' });
     }
     if (password.length < 6) {
-      return reply.code(400).send({ error: 'Password must be at least 6 characters' });
+      return reply.code(400).send({ error: '密码长度至少为 6 位' });
     }
 
     const isFirstUser = userRepo.count() === 0;
     if (!isFirstUser && !settings.allowRegistration) {
-      return reply.code(403).send({ error: 'Registration is currently disabled by administrator' });
+      return reply.code(403).send({ error: '管理员已关闭新用户注册' });
     }
 
     if (userRepo.findByUsername(username)) {
-      return reply.code(409).send({ error: 'Username already exists' });
+      return reply.code(409).send({ error: '该用户名已被注册' });
     }
 
     const role = isFirstUser ? 'admin' : 'user';
@@ -118,15 +118,15 @@ export async function authRoutes(app: FastifyInstance) {
     const password = body.password || '';
 
     if (!username || !password) {
-      return reply.code(400).send({ error: 'Username and password are required' });
+      return reply.code(400).send({ error: '请输入用户名和密码' });
     }
 
     const row = userRepo.findByUsername(username);
     if (!row || !verifyPassword(password, row.password_hash)) {
-      return reply.code(401).send({ error: 'Invalid username or password' });
+      return reply.code(401).send({ error: '用户名或密码错误' });
     }
     if (row.is_active !== 1) {
-      return reply.code(403).send({ error: 'Account is disabled' });
+      return reply.code(403).send({ error: '该账号已被管理员禁用' });
     }
 
     const user = toSafeUser(row);
@@ -146,24 +146,24 @@ export async function authRoutes(app: FastifyInstance) {
     };
 
     const row = userRepo.findById(req.user!.id);
-    if (!row) return reply.code(404).send({ error: 'User not found' });
+    if (!row) return reply.code(404).send({ error: '用户不存在' });
 
     const updates: { displayName?: string; passwordHash?: string } = {};
 
     if (body.displayName !== undefined) {
       const dn = body.displayName.trim();
       if (dn.length < 1 || dn.length > 40) {
-        return reply.code(400).send({ error: 'Display name must be 1-40 characters' });
+        return reply.code(400).send({ error: '显示昵称长度需在 1-40 个字符之间' });
       }
       updates.displayName = dn;
     }
 
     if (body.newPassword) {
       if (!body.currentPassword || !verifyPassword(body.currentPassword, row.password_hash)) {
-        return reply.code(400).send({ error: 'Current password is incorrect' });
+        return reply.code(400).send({ error: '当前密码不正确' });
       }
       if (body.newPassword.length < 6) {
-        return reply.code(400).send({ error: 'New password must be at least 6 characters' });
+        return reply.code(400).send({ error: '新密码长度至少为 6 位' });
       }
       updates.passwordHash = hashPassword(body.newPassword);
     }

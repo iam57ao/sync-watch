@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import type { ChatMessage, DanmakuSettings } from '../types';
 
 interface ActiveBullet {
@@ -23,8 +23,11 @@ function pickAvailableLane(laneUntil: number[], maxLanes: number, now: number): 
   return Math.floor(Math.random() * maxLanes);
 }
 
-export const DanmakuOverlay: React.FC<Props> = ({ latestMessage, settings }) => {
+const DanmakuOverlayComponent: React.FC<Props> = ({ latestMessage, settings }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
   const [bullets, setBullets] = useState<ActiveBullet[]>([]);
   const scrollLaneUntil = useRef<number[]>([]);
   const topLaneUntil = useRef<number[]>([]);
@@ -47,8 +50,10 @@ export const DanmakuOverlay: React.FC<Props> = ({ latestMessage, settings }) => 
     if (!settings.enabled) {
       clearAllTimers();
       setBullets([]);
-      return;
     }
+  }, [settings.enabled]);
+
+  useEffect(() => {
     if (!latestMessage || !latestMessage.isDanmaku || latestMessage.isSystem) return;
     if (seenIds.current.has(latestMessage.id)) return;
 
@@ -58,10 +63,13 @@ export const DanmakuOverlay: React.FC<Props> = ({ latestMessage, settings }) => 
       if (first) seenIds.current.delete(first);
     }
 
+    const activeSettings = settingsRef.current;
+    if (!activeSettings.enabled) return;
+
     const containerHeight = containerRef.current?.clientHeight || 400;
     const containerWidth = containerRef.current?.clientWidth || 640;
-    const usableHeight = Math.max(120, containerHeight * settings.areaRatio);
-    const laneHeight = Math.round(settings.fontSize * 1.45);
+    const usableHeight = Math.max(120, containerHeight * activeSettings.areaRatio);
+    const laneHeight = Math.round(activeSettings.fontSize * 1.45);
     const maxLanes = Math.max(3, Math.floor(usableHeight / laneHeight));
     const now = Date.now();
 
@@ -70,7 +78,7 @@ export const DanmakuOverlay: React.FC<Props> = ({ latestMessage, settings }) => 
 
     if (latestMessage.mode === 'scroll') {
       chosenLane = pickAvailableLane(scrollLaneUntil.current, maxLanes, now);
-      durationMs = settings.speedSeconds * 1000;
+      durationMs = activeSettings.speedSeconds * 1000;
       scrollLaneUntil.current[chosenLane] = now + Math.min(2200, Math.max(900, latestMessage.text.length * 110));
     } else if (latestMessage.mode === 'top') {
       chosenLane = pickAvailableLane(topLaneUntil.current, maxLanes, now);
@@ -96,7 +104,7 @@ export const DanmakuOverlay: React.FC<Props> = ({ latestMessage, settings }) => 
       setBullets((prev) => prev.filter((b) => b.id !== bullet.id));
     }, durationMs + 250);
     timersRef.current.add(timeoutId);
-  }, [latestMessage, settings]);
+  }, [latestMessage]);
 
   if (!settings.enabled) return null;
 
@@ -108,12 +116,6 @@ export const DanmakuOverlay: React.FC<Props> = ({ latestMessage, settings }) => 
       className="pointer-events-none absolute inset-0 overflow-hidden z-20 select-none"
       style={{ opacity: settings.opacity }}
     >
-      <style>{`
-        @keyframes danmaku-scroll {
-          from { transform: translateX(0); }
-          to { transform: translateX(calc(-1 * var(--dm-w, 100vw) - 100%)); }
-        }
-      `}</style>
       {bullets.map((b) => {
         if (b.mode === 'scroll') {
           return (
@@ -157,3 +159,5 @@ export const DanmakuOverlay: React.FC<Props> = ({ latestMessage, settings }) => 
     </div>
   );
 };
+
+export const DanmakuOverlay = memo(DanmakuOverlayComponent);

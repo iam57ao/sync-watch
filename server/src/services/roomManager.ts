@@ -3,6 +3,7 @@ import { toSafeUser } from '../db/index.js';
 import { playlistRepo } from '../repositories/playlistRepo.js';
 import { roomRepo } from '../repositories/roomRepo.js';
 import { userRepo } from '../repositories/userRepo.js';
+import { parseItemMeta } from './mediaSources/types.js';
 import { roomPolicy } from './roomPolicy.js';
 import type { ChatMessage, PlaybackState, RoomMemberPermissionRow, RoomRow, SafeUser } from '../types.js';
 
@@ -180,7 +181,7 @@ class RoomManager {
       openlistAccountId: r.openlist_account_id,
       addedByUserId: r.added_by_user_id,
       addedByName: r.added_by_name || 'Unknown',
-      meta: r.meta_json ? JSON.parse(r.meta_json) : {},
+      meta: parseItemMeta(r.meta_json),
       sortOrder: r.sort_order,
       createdAt: r.created_at,
     }));
@@ -283,6 +284,27 @@ class RoomManager {
       mem.lastEmptyAt = Date.now();
     }
     this.broadcastMembers(roomId);
+  }
+
+  disconnectUserEverywhere(userId: number, reason: string) {
+    for (const roomId of Array.from(this.rooms.keys())) {
+      this.kickUserSockets(roomId, userId, reason);
+    }
+    if (!this.io) return;
+    for (const sock of this.io.sockets.sockets.values()) {
+      const sockUser = (sock.data as { user?: SafeUser })?.user;
+      if (sockUser?.id === userId) {
+        sock.disconnect(true);
+      }
+    }
+  }
+
+  closeRoomsByHost(hostId: number) {
+    const roomIds = roomRepo.listIdsByHost(hostId);
+    for (const roomId of roomIds) {
+      this.broadcast(roomId, 'room:deleted', { roomId });
+      this.deleteRoomMemory(roomId);
+    }
   }
 
   private pruneIdleRooms() {

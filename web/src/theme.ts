@@ -6,7 +6,7 @@ const THEME_KEY = 'syncwatch_theme';
 const THEME_EVENT = 'syncwatch:theme-change';
 
 function getCurrentTheme(): ThemeMode {
-  if (typeof document === 'undefined') return 'dark';
+  if (typeof document === 'undefined') return 'light';
   return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
 }
 

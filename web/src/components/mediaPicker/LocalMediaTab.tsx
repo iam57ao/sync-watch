@@ -116,9 +116,10 @@ export const LocalMediaTab: React.FC<Props> = ({
     <div className="space-y-3">
       <div className="flex items-center gap-2">
         <button
+          type="button"
           onClick={() => void loadDir(parentDir(localPath))}
           disabled={localPath === '/' || localLoading}
-          className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 disabled:opacity-40"
+          className="h-8 inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-2xs transition disabled:opacity-40"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           上级
@@ -133,7 +134,7 @@ export const LocalMediaTab: React.FC<Props> = ({
                 setLocalSelected(new Set(videoEntries.map((v) => v.path)));
               }
             }}
-            className="text-xs text-emerald-600 dark:text-emerald-400 hover:underline"
+            className="text-xs text-pink-600 dark:text-pink-400 hover:underline"
           >
             {localSelected.size === videoEntries.length ? '取消全选' : '全选本目录视频'}
           </button>
@@ -162,7 +163,7 @@ export const LocalMediaTab: React.FC<Props> = ({
                 {entry.isDir ? (
                   <Folder className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
                 ) : checked ? (
-                  <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <CheckSquare className="w-4 h-4 text-pink-600 dark:text-pink-400 shrink-0" />
                 ) : (
                   <Square className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
                 )}
@@ -176,16 +177,17 @@ export const LocalMediaTab: React.FC<Props> = ({
         })}
         {!localLoading && localEntries.length === 0 && (
           <div className="p-6 text-center text-xs text-slate-500">
-            `/media` 目录下暂无视频文件（可将该目录挂载到宿主机番剧文件夹）
+            `/media` 目录下暂无视频文件（可将该目录挂载到宿主机媒体文件夹）
           </div>
         )}
       </div>
 
       <div className="flex justify-end pt-2">
         <button
+          type="button"
           onClick={handleSubmit}
           disabled={localSelected.size === 0 || submitting}
-          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-medium text-white disabled:opacity-40"
+          className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-pink-500 hover:bg-pink-600 dark:hover:bg-pink-400 px-4 text-xs font-medium text-white shadow-xs active:scale-[0.98] disabled:opacity-40 transition"
         >
           <Plus className="w-4 h-4" />
           加入列表 ({localSelected.size})

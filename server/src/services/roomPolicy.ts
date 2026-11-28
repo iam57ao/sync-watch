@@ -12,11 +12,11 @@ export const roomPolicy = {
       return { ok: true };
     }
     if (perm.is_banned === 1) {
-      return { ok: false, reason: 'You are banned from this room' };
+      return { ok: false, reason: '你已被该房间封禁，无法进入' };
     }
     if (room.password_hash) {
       if (!passwordProvided || !verifyPassword(passwordProvided, room.password_hash)) {
-        return { ok: false, reason: 'Invalid room password' };
+        return { ok: false, reason: '房间密码错误' };
       }
     }
     return { ok: true };
@@ -32,7 +32,7 @@ export const roomPolicy = {
       return { ok: true };
     }
     if (perm.is_banned === 1) {
-      return { ok: false, reason: 'Banned from room' };
+      return { ok: false, reason: '你已被该房间封禁' };
     }
     if (!room.password_hash) {
       return { ok: true };
@@ -46,7 +46,7 @@ export const roomPolicy = {
         return { ok: true };
       }
     }
-    return { ok: false, reason: 'Room password verification required' };
+    return { ok: false, reason: '需要验证房间密码' };
   },
 
   canControlRoom(user: SafeUser, room: RoomRow): boolean {
@@ -69,10 +69,10 @@ export const roomPolicy = {
       actor.role !== 'admin' &&
       (action === 'kick' || action === 'ban' || action === 'mute')
     ) {
-      return { ok: false, reason: 'Cannot kick, ban, or mute a system administrator' };
+      return { ok: false, reason: '无法对系统管理员执行踢出、封禁或禁言操作' };
     }
     if (target.id === room.host_id && action !== 'transfer_host' && actor.role !== 'admin') {
-      return { ok: false, reason: 'Cannot perform this action on the host' };
+      return { ok: false, reason: '无法对房主执行此操作' };
     }
     return { ok: true };
   },

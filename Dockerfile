@@ -1,23 +1,24 @@
-FROM node:22-bookworm-slim AS web-builder
+FROM node:22-alpine AS web-builder
 WORKDIR /app/web
-COPY web/package*.json ./
-RUN npm install
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM node:22-bookworm-slim AS server-builder
+FROM node:22-alpine AS server-builder
 WORKDIR /app/server
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
-  && rm -rf /var/lib/apt/lists/*
-COPY server/package*.json ./
-RUN npm install
+RUN apk add --no-cache python3 make g++
+COPY server/package.json server/package-lock.json ./
+RUN npm ci
 COPY server/ ./
-RUN npm run build && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev \
+  && rm -rf node_modules/better-sqlite3/build/Release/obj.target \
+            node_modules/better-sqlite3/deps \
+            node_modules/better-sqlite3/src
 
-FROM node:22-bookworm-slim AS runtime
+FROM node:22-alpine AS runtime
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache ffmpeg ca-certificates libstdc++
 
 ENV NODE_ENV=production
 ENV PORT=3000

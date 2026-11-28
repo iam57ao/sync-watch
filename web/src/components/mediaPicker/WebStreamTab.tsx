@@ -72,8 +72,8 @@ export const WebStreamTab: React.FC<Props> = ({
           required
           value={webUrl}
           onChange={(e) => setWebUrl(e.target.value)}
-          placeholder="https://example.com/anime/ep01.m3u8"
-          className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-pink-400"
+          placeholder="https://example.com/video/ep01.m3u8"
+          className="w-full h-10 sm:h-9 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3.5 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20 transition"
         />
       </div>
       <div>
@@ -82,8 +82,8 @@ export const WebStreamTab: React.FC<Props> = ({
           type="text"
           value={webTitle}
           onChange={(e) => setWebTitle(e.target.value)}
-          placeholder="例如：第 01 话"
-          className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-pink-400"
+          placeholder="例如：电影标题或第 01 集"
+          className="w-full h-10 sm:h-9 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3.5 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20 transition"
         />
       </div>
       <div>
@@ -95,7 +95,7 @@ export const WebStreamTab: React.FC<Props> = ({
           value={webSubUrl}
           onChange={(e) => setWebSubUrl(e.target.value)}
           placeholder="https://example.com/sub/ep01.ass"
-          className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-pink-400"
+          className="w-full h-10 sm:h-9 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3.5 text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20 transition"
         />
       </div>
 
@@ -116,7 +116,7 @@ export const WebStreamTab: React.FC<Props> = ({
               value={webReferer}
               onChange={(e) => setWebReferer(e.target.value)}
               placeholder="https://example.com/"
-              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 px-3 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white"
+              className="w-full h-9 sm:h-8 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20 transition"
             />
           </div>
           <div>
@@ -126,7 +126,7 @@ export const WebStreamTab: React.FC<Props> = ({
               value={webUserAgent}
               onChange={(e) => setWebUserAgent(e.target.value)}
               placeholder="留空则使用默认浏览器 UA"
-              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 px-3 py-1.5 text-base sm:text-xs text-slate-900 dark:text-white"
+              className="w-full h-9 sm:h-8 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-3 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/20 transition"
             />
           </div>
         </div>
@@ -136,7 +136,7 @@ export const WebStreamTab: React.FC<Props> = ({
         <button
           type="submit"
           disabled={submitting}
-          className="flex items-center gap-1.5 rounded-xl bg-pink-500 hover:bg-pink-400 px-5 py-2 text-xs font-medium text-white disabled:opacity-40"
+          className="h-9 inline-flex items-center gap-1.5 rounded-lg bg-pink-500 hover:bg-pink-600 dark:hover:bg-pink-400 px-4 text-xs font-medium text-white shadow-xs active:scale-[0.98] disabled:opacity-40 transition"
         >
           <Film className="w-4 h-4" />
           添加到播放列表
